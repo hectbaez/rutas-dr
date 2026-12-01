@@ -163,21 +163,37 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     $('tour-bar').classList.remove('expanded');
   }
   function removeHiker() { if (st.hiker) scene.remove(st.hiker.group); }
+  const EXTRA = 1.8; // al final, el senderista se detiene tantas celdas más allá del último punto: nunca queda dentro de la cámara
+  /** dónde está el senderista: AHEAD por delante en el sendero; pasado el final, sigue en línea recta hasta EXTRA y se detiene */
+  function hikerTarget() {
+    const L = st.curve.getLength(), uh = st.u + AHEAD / L;
+    if (uh < 1 - 1e-6) { const p = st.curve.getPointAt(uh); return { x: p.x, y: p.y - EYE, z: p.z, over: 0 }; }
+    const end = st.curve.getPointAt(1), prev = st.curve.getPointAt(Math.max(0, 1 - 0.6 / L));
+    let tx = end.x - prev.x, tz = end.z - prev.z;
+    const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+    const over = Math.min(EXTRA, Math.max(0, (uh - 1) * L));
+    const x = end.x + tx * over, z = end.z + tz * over;
+    return { x, y: over > 0 ? st.cur.built.hAt(x - st.off.x, z - st.off.z) : end.y - EYE, z, over, tx, tz };
+  }
   function updateHiker(dt) {
     const g = st.hiker?.group;
     if (!g) return;
     g.visible = st.hikerOn && !st.free;
     if (!g.visible) return;
-    const L = st.curve.getLength(), uh = Math.min(1, st.u + AHEAD / L);
-    const p = st.curve.getPointAt(uh), q = st.curve.getPointAt(Math.min(1, uh + 0.6 / L)), r = st.curve.getPointAt(Math.max(0, uh - 0.6 / L));
-    g.position.set(p.x, p.y - EYE, p.z); // la curva va a la altura de los ojos: se baja al suelo
-    const atEnd = st.u + AHEAD / L >= 1 - 1e-6;
-    let dx = q.x - r.x, dz = q.z - r.z;
-    if (atEnd || dx * dx + dz * dz < 1e-8) { dx = camera.position.x - p.x; dz = camera.position.z - p.z; } // al final del sendero te espera mirándote
+    const L = st.curve.getLength(), t = hikerTarget();
+    g.position.set(t.x, t.y, t.z); // la curva va a la altura de los ojos: se baja al suelo
+    const capped = t.over >= EXTRA - 1e-6;
+    let dx, dz;
+    if (t.over > 0) { dx = t.tx; dz = t.tz; }
+    else {
+      const uh = st.u + AHEAD / L, q = st.curve.getPointAt(Math.min(1, uh + 0.6 / L)), r = st.curve.getPointAt(Math.max(0, uh - 0.6 / L));
+      dx = q.x - r.x; dz = q.z - r.z;
+    }
+    if (capped || dx * dx + dz * dz < 1e-8) { dx = camera.position.x - t.x; dz = camera.position.z - t.z; } // al final te espera mirándote
     const yaw = Math.atan2(dx, dz);
     st.hikerYaw = st.hikerYaw == null ? yaw : lerpAngle(st.hikerYaw, yaw, dt ? 1 - Math.exp(-dt * 8) : 1);
     g.rotation.y = st.hikerYaw;
-    st.hikerMove += ((st.playing && !atEnd ? 1 : 0) - st.hikerMove) * (dt ? 1 - Math.exp(-dt * 6) : 1);
+    st.hikerMove += ((st.playing && !capped ? 1 : 0) - st.hikerMove) * (dt ? 1 - Math.exp(-dt * 6) : 1);
     st.hikerPhase += dt * Math.min(1.5, 0.9 * (0.65 + st.speed * 2)) * Math.PI * 2 * st.hikerMove;
     st.hiker.pose(st.hikerPhase, st.hikerMove, performance.now() / 1000);
   }
@@ -335,9 +351,9 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
       dir = st.curve.getPointAt(Math.min(1, u + LOOK / L)).sub(pos);
     }
     let hikerFrame = null;
-    if (!free && st.hiker && st.hikerOn && st.u + AHEAD / L < 1 - 1e-6) {
-      const hp = st.curve.getPointAt(Math.min(1, st.u + AHEAD / L));
-      const dy = hp.y - EYE + 0.28 - pos.y, dh = Math.hypot(hp.x - pos.x, hp.z - pos.z);
+    if (!free && st.hiker && st.hikerOn) {
+      const hp = hikerTarget();
+      const dy = hp.y + 0.28 - pos.y, dh = Math.hypot(hp.x - pos.x, hp.z - pos.z);
       hikerFrame = Math.max(-0.5, Math.min(0.8, Math.atan2(dy, dh) + 0.2)); // ~11° por encima de él: queda abajo, lejos de la barra y los avisos
     }
     if (dir.lengthSq() > 1e-6) {
