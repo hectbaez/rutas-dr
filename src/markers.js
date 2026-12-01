@@ -70,30 +70,53 @@ export function buildMarkers(pois, toCell, heightAt, poleH = 3) {
  * para poder ubicar una cima lejana. Omite las que quedan fuera del terreno cargado.
  * @returns {{group, items:[{name, ele, position}]}} posiciones en coordenadas locales del mapa
  */
-export function buildLandmarks(list, toCell, heightAt, N) {
+export function buildLandmarks(list, toCell, heightAt, N, cellM = 90) {
   const group = new THREE.Group(), items = [], pickables = [];
-  const H = 16;
   const beamGeo = new THREE.CylinderGeometry(0.25, 0.9, 1, 10, 1, true).translate(0, 0.5, 0);
-  const beamMat = new THREE.MeshBasicMaterial({ color: '#ffe08a', transparent: true, opacity: 0.55, depthWrite: false, fog: false });
   const capGeo = new THREE.SphereGeometry(1.3, 12, 8);
-  const capMat = new THREE.MeshBasicMaterial({ color: '#fff2b0', fog: false });
   const hitCol = new THREE.CylinderGeometry(1.5, 1.5, 1, 8).translate(0, 0.5, 0);
+  // la cumbre de la ruta (naranja, más alta) se distingue de las cumbres de referencia (azul claro, más baja)
+  const styles = {
+    summit: { H: 20, beam: new THREE.MeshBasicMaterial({ color: '#ff9a7a', transparent: true, opacity: 0.6, depthWrite: false, fog: false }), cap: new THREE.MeshBasicMaterial({ color: '#ffd2c2', fog: false }) },
+    peak: { H: 12, beam: new THREE.MeshBasicMaterial({ color: '#bfe6ff', transparent: true, opacity: 0.5, depthWrite: false, fog: false }), cap: new THREE.MeshBasicMaterial({ color: '#e8f6ff', fog: false }) },
+  };
   for (const l of list) {
     const [fx, fy] = toCell(l.lon, l.lat);
     if (fx < 0.5 || fy < 0.5 || fx > N - 0.5 || fy > N - 0.5) continue; // fuera del terreno cargado
-    const y = heightAt(fx, fy);
-    const beam = new THREE.Mesh(beamGeo, beamMat);
+    const y = heightAt(fx, fy), isSummit = l.type === 'summit', st = styles[isSummit ? 'summit' : 'peak'], H = st.H;
+    const beam = new THREE.Mesh(beamGeo, st.beam);
     beam.scale.y = H; beam.position.set(fx, y, fy);
-    const cap = new THREE.Mesh(capGeo, capMat);
+    const cap = new THREE.Mesh(capGeo, st.cap);
     cap.position.set(fx, y + H + 0.6, fy);
-    const info = { kind: 'peak', icon: '⛰️', name: l.name, typeLabel: 'Cumbre de referencia', ele: l.ele, url: osmUrl(l.source) };
+    const info = { kind: 'peak', icon: '⛰️', name: l.name, typeLabel: isSummit ? 'Cumbre de la ruta' : 'Cumbre de referencia', ele: l.ele, url: osmUrl(l.source) };
     const hit = new THREE.Mesh(hitCol, hitMat);
     hit.scale.y = H + 4; hit.position.set(fx, y, fy);
     hit.userData.info = info;
     hit.userData.samples = [0, H * 0.35, H * 0.7, H + 0.6]; // base, haz y esfera superior
     group.add(beam, cap, hit);
+    if (!isSummit) { // la cumbre de la ruta ya tiene su etiqueta en la parada; las de referencia llevan su propio nombre
+      const el = document.createElement('div');
+      el.className = 'poi-label peak';
+      el.innerHTML = '<span class="ic">⛰️</span><span class="tx"></span>';
+      el.querySelector('.tx').textContent = l.name + (l.ele ? ` · ${l.ele} m` : '');
+      const label = new CSS2DObject(el);
+      label.position.set(fx, y + H + 2.4, fy);
+      group.add(label);
+      hit.userData.samples.push(H + 2.4);
+    }
     pickables.push(hit);
     items.push({ name: l.name, ele: l.ele, kind: 'peak', position: new THREE.Vector3(fx, y, fy), info });
+  }
+  // ubicación respecto al Pico Duarte (si está en el mapa): evita confundir cumbres vecinas
+  const ref = items.find((i) => i.name === 'Pico Duarte');
+  if (ref) {
+    const dirs = ['norte', 'noreste', 'este', 'sureste', 'sur', 'suroeste', 'oeste', 'noroeste'];
+    for (const it of items) {
+      if (it === ref) continue;
+      const east = ((it.position.x - ref.position.x) * cellM) / 1000, north = (-(it.position.z - ref.position.z) * cellM) / 1000;
+      const ang = (Math.atan2(east, north) * 180) / Math.PI;
+      it.info.note = `A ${Math.hypot(east, north).toFixed(1).replace('.', ',')} km al ${dirs[((Math.round(ang / 45) % 8) + 8) % 8]} del Pico Duarte`;
+    }
   }
   return { group, items, pickables };
 }

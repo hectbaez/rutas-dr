@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { gradeAt } from './profile.js';
 import { POI_TYPES } from './markers.js';
+import { createHiker } from './hiker.js';
 
 const $ = (id) => document.getElementById(id);
 const f1 = (n) => n.toFixed(1).replace('.', ',');
@@ -22,6 +23,8 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     active: false, playing: false, u: 0, speed: 0.12, // speed en km/s simulados
     curve: null, total: 1, prof: null, cur: null, off: new THREE.Vector3(),
     yaw: 0, pitch: 0, yawOff: 0, pitchOff: 0, dragging: false, haveDir: false, phase: 0, fog: null, lms: [], lock: null,
+    free: null, keys: new Set(),
+    hiker: null, hikerOn: localStorage.getItem('rutasdr.hiker') !== '0', hikerPhase: 0, hikerMove: 0, hikerYaw: null,
     lastStop: -1, bannerT: 0, frame: 0, saved: null,
   };
 
@@ -127,17 +130,111 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     }
   }
 
+  // ---- senderista guía: camina por delante de ti, y se queda quieto cuando te detienes ----
+  const AHEAD = 2.6; // celdas por delante de la cámara
+  function setupHiker() {
+    if (!st.hiker) { st.hiker = createHiker(); st.hiker.group.scale.setScalar(0.5); }
+    st.hikerYaw = null; st.hikerMove = 0; st.hikerPhase = 0;
+    scene.add(st.hiker.group);
+    $('tour-hiker').classList.toggle('off', !st.hikerOn);
+    $('tour-hiker').setAttribute('aria-pressed', String(st.hikerOn));
+  }
+  function removeHiker() { if (st.hiker) scene.remove(st.hiker.group); }
+  function updateHiker(dt) {
+    const g = st.hiker?.group;
+    if (!g) return;
+    g.visible = st.hikerOn && !st.free;
+    if (!g.visible) return;
+    const L = st.curve.getLength(), uh = Math.min(1, st.u + AHEAD / L);
+    const p = st.curve.getPointAt(uh), q = st.curve.getPointAt(Math.min(1, uh + 0.6 / L)), r = st.curve.getPointAt(Math.max(0, uh - 0.6 / L));
+    g.position.set(p.x, p.y - EYE, p.z); // la curva va a la altura de los ojos: se baja al suelo
+    const atEnd = st.u + AHEAD / L >= 1 - 1e-6;
+    let dx = q.x - r.x, dz = q.z - r.z;
+    if (atEnd || dx * dx + dz * dz < 1e-8) { dx = camera.position.x - p.x; dz = camera.position.z - p.z; } // al final del sendero te espera mirándote
+    const yaw = Math.atan2(dx, dz);
+    st.hikerYaw = st.hikerYaw == null ? yaw : lerpAngle(st.hikerYaw, yaw, dt ? 1 - Math.exp(-dt * 8) : 1);
+    g.rotation.y = st.hikerYaw;
+    st.hikerMove += ((st.playing && !atEnd ? 1 : 0) - st.hikerMove) * (dt ? 1 - Math.exp(-dt * 6) : 1);
+    st.hikerPhase += dt * Math.min(1.5, 0.9 * (0.65 + st.speed * 2)) * Math.PI * 2 * st.hikerMove;
+    st.hiker.pose(st.hikerPhase, st.hikerMove, performance.now() / 1000);
+  }
+  $('tour-hiker').addEventListener('click', () => {
+    st.hikerOn = !st.hikerOn;
+    localStorage.setItem('rutasdr.hiker', st.hikerOn ? '1' : '0');
+    $('tour-hiker').classList.toggle('off', !st.hikerOn);
+    $('tour-hiker').setAttribute('aria-pressed', String(st.hikerOn));
+  });
+
+  /**
+   * "Ir a un punto": te pone de pie, en primera persona, en el punto del sendero más cercano (pausado, para mirar
+   * alrededor). Si el objetivo (cumbre, valle) no está en el sendero, la vista se orienta hacia él, inclinada hacia arriba.
+   * Devuelve false si el punto queda lejos del sendero (entonces quien llama usa la vista aérea).
+   */
+  /** de pie en un punto fuera del sendero, mirando hacia el camino y un poco hacia arriba */
+  function standFree(cur, fx, fy, near, info) {
+    const N = cur.built.N, x = Math.min(N - 1, Math.max(1, fx)), z = Math.min(N - 1, Math.max(1, fy));
+    if (!st.active) start({ paused: true, u: near.km / cur.prof.total });
+    else { st.playing = false; setPlayIcon(); }
+    st.u = near.km / st.total;
+    st.free = { fx: x, fz: z, y: null, yaw: Math.atan2(near.fx - x, near.fy - z) }; // de cara al sendero
+    st.lock = null; st.yawOff = 0; st.pitchOff = 0.14; st.keys.clear();
+    if (info) showInfo(info);
+    else showBanner('<span class="ic">📍</span> <b>Fuera del sendero</b><br><span>Arrastra para mirar · WASD para caminar · ▶ para volver al camino</span>');
+    update(0);
+    return true;
+  }
+
+  /** caminar (WASD) y seguir el suelo cuando se está fuera del sendero */
+  function moveFree(dt) {
+    const f = st.free, N = st.cur.built.N;
+    if (st.keys.size && dt) {
+      const yaw = st.yaw + st.yawOff;
+      let fw = 0, rt = 0;
+      for (const k of st.keys) { if (k === 'w' || k === 'arrowup') fw++; else if (k === 's' || k === 'arrowdown') fw--; else if (k === 'd' || k === 'arrowright') rt++; else if (k === 'a' || k === 'arrowleft') rt--; }
+      const sp = 2.2 * dt; // celdas por segundo
+      f.fx = Math.min(N - 1, Math.max(1, f.fx + (Math.sin(yaw) * fw - Math.cos(yaw) * rt) * sp));
+      f.fz = Math.min(N - 1, Math.max(1, f.fz + (Math.cos(yaw) * fw + Math.sin(yaw) * rt) * sp));
+    }
+    const ty = st.cur.built.hAt(f.fx, f.fz) + EYE;
+    f.y = f.y == null || !dt ? ty : f.y + (ty - f.y) * (1 - Math.exp(-dt * 10));
+  }
+  addEventListener('keydown', (e) => {
+    if (!st.active || !st.free || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, select, textarea')) return;
+    const k = e.key.toLowerCase();
+    if (('wasd'.includes(k) && k.length === 1) || k.startsWith('arrow')) { st.keys.add(k); e.preventDefault(); }
+  });
+  addEventListener('keyup', (e) => st.keys.delete(e.key.toLowerCase()));
+  addEventListener('blur', () => st.keys.clear());
+
+  function startAt(fx, fy, { lookAt = null, maxCells = 14, info = null } = {}) {
+    const cur = getCurrent();
+    if (!cur?.prof) return false;
+    let bi = 0, bd = Infinity;
+    cur.prof.pts.forEach((p, i) => { const d = Math.hypot(p.fx - fx, p.fy - fy); if (d < bd) { bd = d; bi = i; } });
+    if (bd > maxCells) return standFree(cur, fx, fy, cur.prof.pts[bi], info);
+    const p = cur.prof.pts[bi];
+    if (!st.active) start({ paused: true, u: p.km / cur.prof.total });
+    else { st.u = p.km / st.total; st.playing = false; setPlayIcon(); }
+    st.lastStop = -1; st.haveDir = false; st.yawOff = 0; st.lock = null;
+    st.pitchOff = 0.14; // un poco hacia arriba: se ve el cielo y las cumbres, no solo la ladera
+    if (lookAt && Math.hypot(lookAt.x - p.fx, lookAt.z - p.fy) > 1.5) st.lock = { pos: lookAt.clone(), t: 9 };
+    update(0);
+    if (info) showInfo(info);
+    return true;
+  }
+
   /** salta al punto del sendero más cercano a una celda del mapa (desde el minimapa) */
   function seekToCell(fx, fy) {
     if (!st.active) return;
     let bi = 0, bd = Infinity;
     st.prof.pts.forEach((p, i) => { const d = (p.fx - fx) ** 2 + (p.fy - fy) ** 2; if (d < bd) { bd = d; bi = i; } });
     st.u = st.prof.pts[bi].km / st.total;
+    st.free = null;
     st.lastStop = -1; st.haveDir = false;
     if (!st.playing) update(0);
   }
 
-  function start() {
+  function start(opts = {}) {
     const cur = getCurrent();
     if (!cur?.prof || st.active) return;
     st.cur = cur; st.prof = cur.prof; st.off.copy(cur.built.mesh.position);
@@ -147,20 +244,21 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     // atmósfera: la niebla cercana desvanece las montañas lejanas
     st.fog = scene.fog;
     scene.fog = new THREE.Fog(st.fog.color.clone(), 12, cur.built.N * 0.8);
-    st.active = true; st.playing = true; st.u = 0; st.haveDir = false; st.lastStop = -1;
+    st.active = true; st.playing = !opts.paused; st.u = opts.u ?? 0; st.haveDir = false; st.lastStop = -1;
     st.yawOff = st.pitchOff = 0;
     controls.enabled = false;
     camera.near = 0.05; camera.fov = FOV; camera.updateProjectionMatrix();
     cursor.visible = false;
     $('hud').hidden = true;
     createLandmarkLabels();
+    setupHiker();
     document.body.classList.add('touring');
     $('tour').hidden = false;
-    $('tour-seek').value = 0;
+    $('tour-seek').value = Math.round(st.u * 1000);
     $('tour-banner').classList.remove('show');
     setPlayIcon();
     update(0);
-    showBanner(`<span class="ic">🥾</span> <b>${cur.route.name}</b><br><span>${f1(st.total)} km · arrastra para mirar alrededor · espacio = pausa</span>`);
+    if (!opts.paused) showBanner(`<span class="ic">🥾</span> <b>${cur.route.name}</b><br><span>${f1(st.total)} km · arrastra para mirar alrededor · espacio = pausa</span>`);
   }
 
   function stop() {
@@ -174,6 +272,8 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     for (const it of st.cur.markers?.items ?? []) it.label.style.opacity = '';
     for (const l of st.lms) l.el.remove();
     st.lms = [];
+    removeHiker();
+    st.free = null; st.keys.clear();
     $('tour').hidden = true;
     document.body.classList.remove('touring');
     $('hud').hidden = false;
@@ -191,12 +291,20 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
       }
     }
     const u = st.u, L = st.curve.getLength();
-    const pos = st.curve.getPointAt(u);
-    const ahead = st.curve.getPointAt(Math.min(1, u + LOOK / L));
-    const dir = ahead.clone().sub(pos);
+    const free = st.free;
+    let pos, dir;
+    if (free) { // de pie fuera del sendero: la posición la fija el punto elegido (y WASD)
+      moveFree(dt);
+      pos = new THREE.Vector3(free.fx + st.off.x, free.y, free.fz + st.off.z);
+      dir = new THREE.Vector3();
+      st.yaw = free.yaw; st.pitch = 0; st.haveDir = true;
+    } else {
+      pos = st.curve.getPointAt(u);
+      dir = st.curve.getPointAt(Math.min(1, u + LOOK / L)).sub(pos);
+    }
     if (dir.lengthSq() > 1e-6) {
       const yawT = Math.atan2(dir.x, dir.z);
-      const pitchT = Math.max(-0.5, Math.min(0.5, Math.asin(dir.y / dir.length()))) * 0.45; // la mirada sigue la pendiente solo en parte
+      const pitchT = Math.max(-0.5, Math.min(0.5, Math.asin(dir.y / dir.length()))) * 0.45 + 0.1; // sigue la pendiente solo en parte, con un poco de inclinación hacia arriba (se ve el cielo)
       if (!st.haveDir) { st.yaw = yawT; st.pitch = pitchT; st.haveDir = true; }
       else {
         const k = 1 - Math.exp(-dt * 3.2);
@@ -222,11 +330,16 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
 
     camera.rotateZ(Math.sin(st.phase * Math.PI) * 0.004);
     updateLandmarkLabels();
+    updateHiker(dt);
 
     // datos en pantalla
     const km = u * st.total, idx = Math.min(st.prof.pts.length - 1, Math.round(km / 0.05));
     const p = st.prof.pts[idx], g = gradeAt(st.prof, idx);
-    $('tour-info').textContent = `km ${f1(km)} / ${f1(st.total)} · ${Math.round(p.ele)} m · ${g >= 0 ? '+' : ''}${Math.round(g)} %`;
+    if (free) {
+      let bd = Infinity;
+      for (const q of st.prof.pts) { const d = (q.fx - free.fx) ** 2 + (q.fy - free.fz) ** 2; if (d < bd) bd = d; }
+      $('tour-info').textContent = `Fuera del sendero · a ${f1((Math.sqrt(bd) * st.cur.terrain.cellM) / 1000)} km del camino`;
+    } else $('tour-info').textContent = `km ${f1(km)} / ${f1(st.total)} · ${Math.round(p.ele)} m · ${g >= 0 ? '+' : ''}${Math.round(g)} %`;
     if (document.activeElement !== $('tour-seek')) $('tour-seek').value = Math.round(u * 1000);
     if ((st.frame++ & 3) === 0) onCursor(idx);
 
@@ -234,7 +347,7 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     const stops = st.prof.stops;
     let passed = -1;
     for (let i = 0; i < stops.length; i++) if (stops[i].km <= km + 0.02) passed = i;
-    if (passed !== st.lastStop) {
+    if (!free && passed !== st.lastStop) {
       if (passed >= 0 && st.lastStop !== passed && (passed > st.lastStop || !st.playing)) {
         const s = stops[passed], t = POI_TYPES[s.type];
         const leg = st.prof.legs.find((l) => l.to === s);
@@ -253,11 +366,16 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
 
   // ---- controles ----
   $('tour-play').addEventListener('click', () => {
+    if (st.free) { // estabas fuera del sendero: vuelve al punto más cercano del camino y echa a andar
+      st.free = null; st.haveDir = false; st.playing = true; setPlayIcon(); st.lastStop = -1;
+      showBanner('<span class="ic">🥾</span> <b>De vuelta en el sendero</b>');
+      return;
+    }
     if (st.u >= 1) st.u = 0;
     st.playing = !st.playing; setPlayIcon();
   });
   $('tour-speed').addEventListener('change', (e) => { st.speed = +e.target.value; });
-  $('tour-seek').addEventListener('input', (e) => { st.u = +e.target.value / 1000; st.lastStop = -1; if (!st.playing) update(0); });
+  $('tour-seek').addEventListener('input', (e) => { st.free = null; st.u = +e.target.value / 1000; st.lastStop = -1; if (!st.playing) update(0); });
   $('tour-exit').addEventListener('click', stop);
   addEventListener('keydown', (e) => {
     if (!st.active) return;
@@ -283,5 +401,5 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
   });
   canvas.addEventListener('pointercancel', endDrag);
 
-  return { start, stop, update, seekToCell, get active() { return st.active; } };
+  return { start, startAt, stop, update, seekToCell, get active() { return st.active; } };
 }

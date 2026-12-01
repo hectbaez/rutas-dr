@@ -250,3 +250,6 @@ button.primary.small { font-size: 12px; padding: 7px 8px; }
   .modal-card { max-height: 90dvh; }
   #zip-list label { padding: 12px 10px; }
 }
+
+#tour-hiker.off { opacity: .4; filter: grayscale(1); }
+.poi-label.peak { border-left-color: #bfe6ff; background: rgba(14,28,44,.8); }

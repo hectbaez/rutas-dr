@@ -23,7 +23,13 @@ Hoy incluye cuatro rutas en la Cordillera Central, todas alrededor del Pico Duar
 - **Recorrido guiado en primera persona** por la ruta completa: pausa, velocidad, barra de progreso, avisos al pasar
   por cada punto, y mirar alrededor arrastrando.
 - **Puntos, cumbres y valles clicables**: toca o haz clic sobre una parada, una baliza de cumbre o un valle para ver
-  qué es (nombre, tipo, altura, kilómetro de la ruta, nota y enlace a OpenStreetMap) y volar hasta allí.
+  qué es (nombre, tipo, altura, kilómetro de la ruta, nota y enlace a OpenStreetMap). Cada cumbre de referencia lleva su
+  nombre y la ficha dice dónde queda respecto al Pico Duarte (por ejemplo, La Pelona: a 1,3 km al noroeste).
+- **Ir a un punto en primera persona**: "Ir aquí" (o tocar una parada de la lista) te deja de pie en ese punto, en pausa, con la
+  mirada libre y un poco hacia arriba. Si queda fuera del sendero (por ejemplo un valle lejano), te deja de pie en ese lugar de
+  cara al camino y puedes caminar con `WASD`; ▶ te devuelve al sendero.
+- **Senderista guía animado**: durante el recorrido camina por delante de ti por el sendero (y descansa cuando te detienes).
+  El botón 🚶 de la barra del recorrido lo muestra u oculta.
 - **Valles como claros reales** (Valle del Tetero, Valle de Bao, Valle de Lilís): en el terreno se ve un claro de pradera sin árboles, con
   etiqueta y marca en el minimapa. El tamaño del claro es aproximado: OSM no define los límites de un valle.
 - **Tus propias rutas**: carga tus recorridos del Apple Watch (u otros GPX) y recórrelos en 3D, ver abajo.
@@ -51,7 +57,7 @@ a internet (también para las elevaciones, que se descargan al elegir una ruta).
 | Girar | botón izquierdo + arrastrar | un dedo |
 | Acercar / alejar | rueda | pellizco |
 | Mover el mapa | botón derecho + arrastrar, `WASD` o flechas | dos dedos |
-| Ir a un punto | clic en el minimapa | toca el minimapa |
+| Ir a un punto (primera persona) | clic en el minimapa o "Ir aquí" | toca el minimapa o "Ir aquí" |
 | Ver qué es un punto | clic sobre él | toque corto sobre él |
 | Recorrido | pausa: `espacio` · salir: `Esc` | botones de la barra |
 
@@ -131,7 +137,8 @@ src/smooth.js             terreno realista, sendero, ríos, vegetación
 src/voxels.js             estilo de bloques
 src/markers.js            puntos de la ruta y balizas de cumbres
 src/profile.js            perfil de elevación y tiempos
-src/tour.js               recorrido guiado en primera persona
+src/tour.js               recorrido guiado en primera persona, "ir a un punto"
+src/hiker.js              senderista animado que guía por el sendero
 src/minimap.js            minimapa
 src/gpx.js                lectura de GPX (Apple Watch y otros), estadísticas y paradas
 src/zip.js                lector de ZIP para el export de Apple Salud

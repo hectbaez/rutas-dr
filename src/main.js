@@ -175,7 +175,7 @@ const minimap = createMinimap({
     if (drag) { // arrastrando: el punto de mira sigue al cursor
       const d = to.clone().sub(controls.target); fly = null;
       controls.target.add(d); camera.position.add(d);
-    } else flyTo(to, camera.position.distanceTo(controls.target));
+    } else goTo(new THREE.Vector3(x, built.hAt(x, z), z), { look: false });
   },
 });
 const _dir = new THREE.Vector3();
@@ -215,7 +215,15 @@ function pickAt(cx, cy) {
   best.getWorldPosition(_wp);
   return { info: best.userData.info, local: _wp.clone().sub(current.built.mesh.position) };
 }
-let cardWorld = null;
+/** "Ir a un punto": primera persona, de pie en el sendero junto al punto (local = coordenadas de celda); si queda lejos, vista aérea */
+function goTo(local, { look = true, info = null } = {}) {
+  if (!current) return;
+  hideInfoCard();
+  if (!tour.startAt(local.x, local.z, { lookAt: look ? local : null, info })) {
+    flyTo(local.clone().add(current.built.mesh.position), current.built.N * 0.18);
+  }
+}
+let cardWorld = null, cardInfo = null;
 function showInfoCard(info, world) {
   $('info-ic').textContent = info.icon ?? '📍';
   $('info-name').textContent = info.name;
@@ -223,12 +231,12 @@ function showInfoCard(info, world) {
   const note = [info.note, info.derived && !/deriv/i.test(info.note ?? '') ? 'Posición derivada de los tramos de OSM (no hay un punto exacto en el mapa).' : null].filter(Boolean).join(' ');
   $('info-note').textContent = note; $('info-note').hidden = !note;
   $('info-osm').hidden = !info.url; if (info.url) $('info-osm').href = info.url;
-  cardWorld = world;
+  cardWorld = world; cardInfo = info;
   $('info-card').hidden = false;
 }
 function hideInfoCard() { $('info-card').hidden = true; cardWorld = null; }
 $('info-close').addEventListener('click', hideInfoCard);
-$('info-go').addEventListener('click', () => { if (cardWorld && current) flyTo(cardWorld, current.built.N * 0.18); });
+$('info-go').addEventListener('click', () => { if (cardWorld && current) goTo(cardWorld.clone().sub(current.built.mesh.position), { info: cardInfo }); });
 { // un toque corto (sin arrastrar) sobre un punto abre la ficha; sobre el vacío la cierra
   let down = null;
   renderer.domElement.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
@@ -281,7 +289,7 @@ const f1 = (n) => n.toFixed(1).replace('.', ',');
 function renderPois(items, offset, prof) {
   const ol = $('pois');
   ol.replaceChildren();
-  items.forEach(({ poi, position }) => {
+  items.forEach(({ poi, position, info }) => {
     const t = POI_TYPES[poi.type];
     const li = document.createElement('li');
     li.style.setProperty('--c', t.color);
@@ -291,7 +299,7 @@ function renderPois(items, offset, prof) {
     const leg = prof?.legs.find((l) => l.to === poi);
     if (leg) li.querySelector('.leg').textContent = `↳ ${f1(leg.km)} km · ↑${Math.round(leg.up)} m ↓${Math.round(leg.down)} m · ~${fmtTime(leg.hours)}`;
     li.title = poi.note ?? '';
-    li.addEventListener('click', () => { if (MQ.matches) setDrawer(false); flyTo(position.clone().add(offset), current.built.N * 0.2); });
+    li.addEventListener('click', () => { if (MQ.matches) setDrawer(false); goTo(position, { info }); });
     ol.appendChild(li);
   });
   $('poi-panel').hidden = !items.length;
@@ -380,7 +388,7 @@ function showRoute(route, terrain, { keepCamera = false } = {}) {
   built.mesh.add(markers.group);
   // cumbres de referencia (y la cumbre de la ruta): balizas visibles a distancia y etiquetas en el recorrido
   const lmList = [...(route.landmarks ?? []), ...(route.pois ?? []).filter((p) => p.type === 'summit')];
-  const lms = buildLandmarks(lmList, terrain.toCell, built.hAt, N);
+  const lms = buildLandmarks(lmList, terrain.toCell, built.hAt, N, terrain.cellM);
   built.mesh.add(lms.group);
   const vl = buildValleys(route.valleys ?? [], terrain.toCell, built.hAt, N, terrain.cellM);
   built.mesh.add(vl.group);
