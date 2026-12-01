@@ -19,8 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----------------------------------------------------------------------------
-Esta licencia MIT cubre solo el CÓDIGO de este repositorio. Los datos de la
-carpeta `data/` (rutas, puntos y ríos derivados de OpenStreetMap) NO están bajo
-la licencia MIT: se rigen por la ODbL 1.0. Ver `data/LICENSE.md`.
