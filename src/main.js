@@ -1,0 +1,407 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { loadTerrain } from './terrain.js';
+import { buildVoxelMesh } from './voxels.js';
+import { buildSmoothMesh } from './smooth.js';
+import { buildMarkers, buildLandmarks, POI_TYPES } from './markers.js';
+import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
+import { computeProfile, drawProfile, gradeAt, fmtTime } from './profile.js';
+import { createTour } from './tour.js';
+import { createMinimap } from './minimap.js';
+
+const $ = (id) => document.getElementById(id);
+const DIFF = {
+  hiking: 'Senderismo', mountain_hiking: 'Montaña',
+  demanding_mountain_hiking: 'Exigente', alpine_hiking: 'Alpino',
+};
+
+// ---------- escena ----------
+const view = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+view.appendChild(renderer.domElement);
+const labelRenderer = new CSS2DRenderer({ element: $('labels') });
+const scene = new THREE.Scene();
+const HORIZON = '#d4e6f4';
+{ // cielo en degradado
+  const c = document.createElement('canvas'); c.width = 2; c.height = 256;
+  const g = c.getContext('2d'), grad = g.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, '#4f8fd6'); grad.addColorStop(0.65, '#a9cdee'); grad.addColorStop(1, HORIZON);
+  g.fillStyle = grad; g.fillRect(0, 0, 2, 256);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  scene.background = tex;
+}
+const camera = new THREE.PerspectiveCamera(55, 1, 0.5, 5000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.49;
+controls.screenSpacePanning = false; // el botón derecho desplaza el mapa sobre el suelo
+controls.minDistance = 4;
+scene.add(new THREE.HemisphereLight('#ffffff', '#6b7a55', 1.5));
+const sun = new THREE.DirectionalLight('#fff0d0', 2.6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.15;
+scene.add(sun, sun.target);
+
+function fitSun(N) {
+  sun.position.set(-N * 0.7, N * 0.9, N * 0.45);
+  const s = sun.shadow.camera, r = N * 0.78;
+  s.left = -r; s.right = r; s.top = r; s.bottom = -r; s.near = 1; s.far = N * 3;
+  s.updateProjectionMatrix();
+}
+
+function disposeObject(o) {
+  o.traverse((n) => {
+    if (n === cursor) return; // el cursor del perfil se reutiliza entre rutas
+    if (n.isCSS2DObject) n.element.remove();
+    n.geometry?.dispose();
+    if (n.material) [].concat(n.material).forEach((m) => m.dispose());
+    n.dispose?.();
+  });
+}
+
+function resize() {
+  const { clientWidth: w, clientHeight: h } = view;
+  renderer.setSize(w, h, false); // false: el tamaño CSS lo da la hoja de estilos, no el canvas
+  labelRenderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(view);
+
+// ---------- calidad (en móvil o equipos modestos arranca en "baja") ----------
+const MQ = matchMedia('(max-width: 820px), (max-height: 520px) and (pointer: coarse)'); // mismo criterio que el CSS móvil
+const COARSE = matchMedia('(pointer: coarse)').matches;
+const QUALITY = {
+  low:  { detail: 1, trees: 0.4,  shadow: 1024, dpr: 1,   trail: 2048, cells: 128 },
+  mid:  { detail: 2, trees: 0.75, shadow: 2048, dpr: 1.5, trail: 3072, cells: 160 },
+  high: { detail: 2, trees: 1,    shadow: 4096, dpr: 2,   trail: 3072, cells: 192 },
+};
+let qName = localStorage.getItem('quality');
+if (!QUALITY[qName]) qName = (MQ.matches || COARSE || (navigator.deviceMemory && navigator.deviceMemory <= 4)) ? 'low' : 'high';
+const Q = () => QUALITY[qName];
+function applyQuality() {
+  const q = Q();
+  renderer.setPixelRatio(Math.min(devicePixelRatio, q.dpr));
+  sun.shadow.mapSize.set(q.shadow, q.shadow);
+  if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } // se recrea con el nuevo tamaño
+  resize();
+}
+$('quality').value = qName;
+applyQuality();
+
+// ---------- interfaz móvil: menú lateral, panel plegable, etiquetas ----------
+function setDrawer(open) { document.body.classList.toggle('drawer-open', open); }
+function setSheet(open) {
+  document.body.classList.toggle('sheet-open', open);
+  $('sheet-toggle').textContent = open ? '▼' : '▲';
+  $('sheet-toggle').setAttribute('aria-expanded', String(open));
+}
+$('menu-btn').addEventListener('click', () => setDrawer(true));
+$('drawer-close').addEventListener('click', () => setDrawer(false));
+$('scrim').addEventListener('click', () => setDrawer(false));
+$('sheet-toggle').addEventListener('click', () => setSheet(!document.body.classList.contains('sheet-open')));
+MQ.addEventListener('change', () => { setDrawer(false); setSheet(false); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') setDrawer(false); });
+function setLabels(on) { document.body.classList.toggle('nolabels', !on); }
+$('lbl').checked = !MQ.matches; // en el móvil las etiquetas flotantes empiezan ocultas
+setLabels($('lbl').checked);
+$('lbl').addEventListener('change', (e) => setLabels(e.target.checked));
+$('hint').textContent = COARSE
+  ? 'Un dedo: girar · dos dedos: acercar y mover · toca el mini mapa para ir a un punto'
+  : 'Mover el mapa: botón derecho + arrastrar, WASD o el mini mapa';
+$('empty').textContent = MQ.matches ? 'Toca ☰ para elegir una ruta' : 'Elige una ruta de la lista para cargar su mapa';
+
+// ---------- navegación por el mapa ----------
+const keys = new Set();
+addEventListener('keydown', (e) => {
+  if (tour.active || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, select, textarea')) return;
+  const k = e.key.toLowerCase();
+  if (('wasd'.includes(k) && k.length === 1) || k.startsWith('arrow')) { keys.add(k); e.preventDefault(); fly = null; }
+});
+addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+addEventListener('blur', () => keys.clear());
+
+const _f = new THREE.Vector3(), _r = new THREE.Vector3();
+/** WASD / flechas: desplaza el punto de mira (y la cámara) sobre el suelo, relativo a hacia dónde miras */
+function moveWithKeys(dt) {
+  if (!keys.size || !current) return;
+  camera.getWorldDirection(_f); _f.y = 0;
+  if (_f.lengthSq() < 1e-6) return;
+  _f.normalize(); _r.set(-_f.z, 0, _f.x);
+  let fx = 0, fr = 0;
+  if (keys.has('w') || keys.has('arrowup')) fx += 1;
+  if (keys.has('s') || keys.has('arrowdown')) fx -= 1;
+  if (keys.has('d') || keys.has('arrowright')) fr += 1;
+  if (keys.has('a') || keys.has('arrowleft')) fr -= 1;
+  if (!fx && !fr) return;
+  const speed = Math.max(8, camera.position.distanceTo(controls.target)) * 0.7 * dt;
+  const dx = (_f.x * fx + _r.x * fr) * speed, dz = (_f.z * fx + _r.z * fr) * speed;
+  controls.target.x += dx; controls.target.z += dz;
+  camera.position.x += dx; camera.position.z += dz;
+}
+
+/** mantiene el punto de mira dentro del mapa, a la altura del suelo, y la cámara sobre el terreno */
+function followGround(dt) {
+  if (!current) return;
+  const { built } = current, N = built.N, h = N / 2, off = built.mesh.position, t = controls.target;
+  const cx = Math.min(h - 2, Math.max(-h + 2, t.x)), cz = Math.min(h - 2, Math.max(-h + 2, t.z));
+  if (cx !== t.x || cz !== t.z) { camera.position.x += cx - t.x; camera.position.z += cz - t.z; t.x = cx; t.z = cz; }
+  if (!fly) {
+    const dy = (built.hAt(t.x - off.x, t.z - off.z) - t.y) * Math.min(1, dt * 4);
+    t.y += dy; camera.position.y += dy;
+  }
+  const floor = built.hAt(camera.position.x - off.x, camera.position.z - off.z) + 0.8;
+  if (camera.position.y < floor) camera.position.y = floor;
+}
+
+// ---------- minimapa ----------
+const minimap = createMinimap({
+  canvas: $('mm-canvas'),
+  onPick: (fx, fy, { drag }) => {
+    if (!current) return;
+    if (tour.active) { tour.seekToCell(fx, fy); return; } // en el recorrido: saltar a ese punto del sendero
+    const { built } = current, N = built.N;
+    const x = Math.min(N - 2, Math.max(2, fx)), z = Math.min(N - 2, Math.max(2, fy));
+    const to = new THREE.Vector3(x - N / 2, built.hAt(x, z), z - N / 2);
+    if (drag) { // arrastrando: el punto de mira sigue al cursor
+      const d = to.clone().sub(controls.target); fly = null;
+      controls.target.add(d); camera.position.add(d);
+    } else flyTo(to, camera.position.distanceTo(controls.target));
+  },
+});
+const _dir = new THREE.Vector3();
+function drawMinimap() {
+  if (!current) return;
+  const off = current.built.mesh.position;
+  camera.getWorldDirection(_dir);
+  minimap.draw({
+    x: camera.position.x - off.x, z: camera.position.z - off.z,
+    yaw: Math.atan2(_dir.x, _dir.z),
+    hfov: Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect),
+    target: tour.active ? null : { x: controls.target.x - off.x, z: controls.target.z - off.z },
+  });
+}
+
+// vuelo suave de la cámara hacia un punto
+let fly = null;
+function flyTo(worldPos, dist) {
+  const dir = camera.position.clone().sub(controls.target).normalize();
+  fly = {
+    t0: performance.now(), dur: 800,
+    fromT: controls.target.clone(), toT: worldPos.clone(),
+    fromC: camera.position.clone(), toC: worldPos.clone().addScaledVector(dir, dist),
+  };
+}
+let lastNow = 0, lastMini = 0;
+renderer.setAnimationLoop((now) => {
+  const dt = Math.min(0.1, (now - lastNow) / 1000);
+  lastNow = now;
+  current?.built.tick?.(dt);
+  if (fly) {
+    const k = Math.min(1, (now - fly.t0) / fly.dur), e = k * k * (3 - 2 * k);
+    controls.target.lerpVectors(fly.fromT, fly.toT, e);
+    camera.position.lerpVectors(fly.fromC, fly.toC, e);
+    if (k >= 1) fly = null;
+  }
+  if (tour.active) tour.update(dt);
+  else { moveWithKeys(dt); controls.update(); followGround(dt); }
+  if (now - lastMini > 90) { lastMini = now; drawMinimap(); }
+  renderer.render(scene, camera);
+  labelRenderer.render(scene, camera);
+});
+controls.addEventListener('start', () => { fly = null; });
+
+// ---------- estado ----------
+let routes = [];
+let current = null; // {route, terrain, built}
+let loadToken = 0;
+
+const f1 = (n) => n.toFixed(1).replace('.', ',');
+
+function renderPois(items, offset, prof) {
+  const ol = $('pois');
+  ol.replaceChildren();
+  items.forEach(({ poi, position }) => {
+    const t = POI_TYPES[poi.type];
+    const li = document.createElement('li');
+    li.style.setProperty('--c', t.color);
+    li.innerHTML = `<span class="ic">${t.icon}</span><span class="nm"></span><span class="ty"></span><span class="leg"></span>`;
+    li.querySelector('.nm').textContent = poi.name;
+    li.querySelector('.ty').textContent = `${t.label}${poi.ele ? ` · ${poi.ele} m` : ''} · km ${f1(poi.km)}`;
+    const leg = prof?.legs.find((l) => l.to === poi);
+    if (leg) li.querySelector('.leg').textContent = `↳ ${f1(leg.km)} km · ↑${Math.round(leg.up)} m ↓${Math.round(leg.down)} m · ~${fmtTime(leg.hours)}`;
+    li.title = poi.note ?? '';
+    li.addEventListener('click', () => { if (MQ.matches) setDrawer(false); flyTo(position.clone().add(offset), current.built.N * 0.2); });
+    ol.appendChild(li);
+  });
+  $('poi-panel').hidden = !items.length;
+}
+
+// ---------- perfil de elevación ----------
+const profCanvas = $('prof-canvas');
+const cursor = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8), new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+let profApi = null, profHover = -1;
+
+const tour = createTour({
+  camera, controls, scene, canvas: renderer.domElement, cursor,
+  getCurrent: () => current,
+  onCursor: (i) => { if (current?.prof && profApi) profApi = drawProfile(profCanvas, current.prof, i); },
+});
+$('tour-start').addEventListener('click', () => { setDrawer(false); tour.start(); });
+
+function setupProfile(prof, built) {
+  if (cursor.parent) cursor.parent.remove(cursor);
+  $('profile').hidden = !prof;
+  if (!prof) return;
+  built.mesh.add(cursor);
+  cursor.visible = false;
+  profHover = -1;
+  $('prof-tip').textContent = `Perfil · ${COARSE ? "toca y arrastra" : "pasa el cursor"} para ver la altura y la pendiente · ↑${Math.round(prof.up)} m ↓${Math.round(prof.down)} m`;
+  requestAnimationFrame(() => { profApi = drawProfile(profCanvas, prof, -1); });
+}
+const scrub = (e) => {
+  const prof = current?.prof;
+  if (!prof || !profApi) return;
+  const i = profApi.indexAt(e.offsetX);
+  if (i === profHover) return;
+  profHover = i;
+  profApi = drawProfile(profCanvas, prof, i);
+  const p = prof.pts[i];
+  const g = gradeAt(prof, i);
+  $('prof-tip').textContent = `km ${f1(p.km)} · ${Math.round(p.ele)} m · pendiente ${g >= 0 ? '+' : ''}${Math.round(g)} %`;
+  cursor.position.set(p.fx, current.built.hAt(p.fx, p.fy) + 0.6, p.fy);
+  cursor.visible = true;
+};
+profCanvas.addEventListener('pointermove', scrub);
+profCanvas.addEventListener('pointerdown', scrub);
+profCanvas.addEventListener('pointerleave', () => {
+  if (!current?.prof) return;
+  profHover = -1;
+  profApi = drawProfile(profCanvas, current.prof, -1);
+  cursor.visible = false;
+  const prof = current.prof;
+  $('prof-tip').textContent = `Perfil · ${COARSE ? "toca y arrastra" : "pasa el cursor"} para ver la altura y la pendiente · ↑${Math.round(prof.up)} m ↓${Math.round(prof.down)} m`;
+});
+new ResizeObserver(() => { if (current?.prof) profApi = drawProfile(profCanvas, current.prof, profHover); }).observe(profCanvas);
+
+/** encuadre inicial: todo el mapa a la vista, alejando la cámara en pantallas estrechas */
+function frameCamera(built) {
+  const N = built.N, midY = (built.minLevel + built.maxLevel) / 2;
+  controls.target.set(0, midY * 0.8, 0);
+  const k = Math.max(1, 0.9 / camera.aspect);
+  camera.position.set(N * 0.55 * k, built.maxLevel + N * 0.45 * k, N * 0.75 * k);
+  camera.far = N * 8;
+  camera.updateProjectionMatrix();
+  controls.maxDistance = N * 4;
+}
+
+// al girar el dispositivo (vertical <-> horizontal) se vuelve a encuadrar el mapa
+let wasPortrait = null;
+new ResizeObserver(() => {
+  const portrait = view.clientHeight > view.clientWidth;
+  if (wasPortrait !== null && portrait !== wasPortrait && current && !tour.active) frameCamera(current.built);
+  wasPortrait = portrait;
+}).observe(view);
+
+function showRoute(route, terrain, { keepCamera = false } = {}) {
+  tour.stop();
+  if (current?.built) {
+    scene.remove(current.built.mesh);
+    disposeObject(current.built.mesh);
+  }
+  const exag = +$('exag').value;
+  const blocks = $('style').value === 'blocks';
+  const built = blocks ? buildVoxelMesh(terrain, route, exag) : buildSmoothMesh(terrain, route, exag, { detail: Q().detail, treeDensity: Q().trees, trailRes: Q().trail });
+  const N = built.N;
+  fitSun(N);
+  // centrar la cuadrícula en el origen
+  built.mesh.position.set(-N / 2, 0, -N / 2);
+  const markers = buildMarkers(route.pois ?? [], terrain.toCell, built.hAt, built.poleH);
+  built.mesh.add(markers.group);
+  // cumbres de referencia (y la cumbre de la ruta): balizas visibles a distancia y etiquetas en el recorrido
+  const lmList = [...(route.landmarks ?? []), ...(route.pois ?? []).filter((p) => p.type === 'summit')];
+  const lms = buildLandmarks(lmList, terrain.toCell, built.hAt, N);
+  built.mesh.add(lms.group);
+  built.setPathHighlight?.($('hl').checked);
+  scene.add(built.mesh);
+  current = { route, terrain, built, markers, landmarks: lms.items };
+  const prof = (terrain._prof ??= computeProfile(route, terrain));
+  current.prof = prof;
+  renderPois(markers.items, built.mesh.position, prof);
+  setupProfile(prof, built);
+  $('minimap').hidden = false;
+  minimap.setup({ terrain, route, markers, landmarks: lms.items });
+
+  if (!keepCamera) frameCamera(built);
+  scene.fog = new THREE.Fog(HORIZON, N * 1.8, N * 4.5);
+
+  $('hud-name').textContent = route.name;
+  $('appbar-route').textContent = route.name;
+  $('hud-stats').textContent =
+    `${f1(prof.total)} km · ↑${Math.round(prof.up)} m ↓${Math.round(prof.down)} m · ~${fmtTime(prof.hours)} (solo ida, Naismith) · ` +
+    `${DIFF[route.difficulty] ?? 'Sin clasificar'} · celda ≈ ${Math.round(terrain.cellM)} m`;
+  $('hud').hidden = false;
+}
+
+async function selectRoute(route, li) {
+  const token = ++loadToken;
+  document.querySelectorAll('#routes li.active').forEach((e) => e.classList.remove('active'));
+  li.classList.add('active');
+  $('empty').hidden = true;
+  $('loading').hidden = false;
+  try {
+    if (MQ.matches) { setDrawer(false); setSheet(false); }
+    const cells = Q().cells, terrains = (route._terrains ??= {});
+    const terrain = terrains[cells] ?? (terrains[cells] = await loadTerrain(route.mapBbox ?? route.bbox, cells));
+    if (token !== loadToken) return; // se eligió otra ruta mientras cargaba
+    showRoute(route, terrain);
+  } catch (err) {
+    console.error(err);
+    $('loading').textContent = 'Error cargando terreno: ' + err.message;
+    setTimeout(() => { $('loading').hidden = true; $('loading').textContent = 'Cargando terreno…'; }, 3000);
+    return;
+  }
+  $('loading').hidden = true;
+}
+
+$('quality').addEventListener('change', async (e) => {
+  qName = e.target.value;
+  localStorage.setItem('quality', qName);
+  applyQuality();
+  if (!current) return;
+  const route = current.route, cells = Q().cells;
+  $('loading').hidden = false;
+  try {
+    const terrains = (route._terrains ??= {});
+    const terrain = terrains[cells] ?? (terrains[cells] = await loadTerrain(route.mapBbox ?? route.bbox, cells));
+    showRoute(route, terrain, { keepCamera: terrain === current.terrain });
+  } catch (err) { console.error(err); } finally { $('loading').hidden = true; }
+});
+$('hl').addEventListener('change', (e) => current?.built.setPathHighlight?.(e.target.checked));
+$('style').addEventListener('change', () => {
+  if (current) showRoute(current.route, current.terrain, { keepCamera: true });
+});
+$('exag').addEventListener('input', (e) => {
+  $('exag-v').textContent = e.target.value + '×';
+  if (current) showRoute(current.route, current.terrain, { keepCamera: true });
+});
+
+// ---------- lista de rutas ----------
+const res = await fetch('data/routes.json');
+({ routes } = await res.json());
+const ul = $('routes');
+for (const r of routes) {
+  const li = document.createElement('li');
+  li.innerHTML = `<div class="n"></div><div class="m"><span>${(r.trackKm ?? r.km).toFixed(1)} km</span><span class="badge ${r.difficulty ?? ''}">${DIFF[r.difficulty] ?? 'Sin clasificar'}</span></div>`;
+  li.querySelector('.n').textContent = r.name;
+  li.addEventListener('click', () => selectRoute(r, li));
+  ul.appendChild(li);
+}
+if (MQ.matches) setDrawer(true); // en móvil se empieza eligiendo ruta

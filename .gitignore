@@ -1,0 +1,9 @@
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*
+# archivos temporales de scripts
+scripts/_*
+data/cache/_*

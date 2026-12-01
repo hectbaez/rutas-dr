@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#1b1b1b" />
+  <title>Rutas de Hiking · República Dominicana</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    } }
+  </script>
+</head>
+<body>
+  <!-- barra superior (solo en móvil) -->
+  <header id="appbar">
+    <button id="menu-btn" aria-label="Abrir lista de rutas">☰</button>
+    <span class="ttl">⛰ Rutas DR</span>
+    <span id="appbar-route"></span>
+  </header>
+  <div id="scrim"></div>
+
+  <!-- lista de rutas: columna fija en escritorio, menú lateral en móvil -->
+  <aside id="sidebar">
+    <button id="drawer-close" aria-label="Cerrar">✕</button>
+    <h1>⛰ Rutas DR</h1>
+    <p class="sub">Senderos de República Dominicana en 3D</p>
+    <ul id="routes"></ul>
+    <div id="poi-panel" hidden>
+      <h3>Puntos de la ruta</h3>
+      <ol id="pois"></ol>
+    </div>
+    <p class="attr">Rutas © colaboradores de OpenStreetMap (ODbL). Elevación: AWS Terrain Tiles (SRTM/Copernicus y otros).</p>
+  </aside>
+
+  <main>
+    <div id="view"></div>
+    <div id="labels"></div>
+    <div id="minimap" hidden>
+      <canvas id="mm-canvas" width="200" height="200"></canvas>
+      <div id="mm-cap">Mini mapa · clic o arrastra para ir</div>
+    </div>
+
+    <div id="bottom">
+      <div id="profile" hidden>
+        <canvas id="prof-canvas"></canvas>
+        <div id="prof-tip"></div>
+      </div>
+      <div id="hud" hidden>
+        <div id="hud-head">
+          <h2 id="hud-name"></h2>
+          <button id="sheet-toggle" aria-label="Mostrar u ocultar detalles" aria-expanded="false">▲</button>
+        </div>
+        <button id="tour-start" class="primary">▶ Recorrido guiado (1ª persona)</button>
+        <div id="hud-more">
+          <p id="hud-stats"></p>
+          <p class="hint" id="hint"></p>
+          <div class="ctl">
+            <label>Estilo <select id="style"><option value="smooth" selected>Realista</option><option value="blocks">Bloques</option></select></label>
+            <label>Calidad <select id="quality"><option value="low">Baja</option><option value="mid">Media</option><option value="high">Alta</option></select></label>
+          </div>
+          <div class="ctl">
+            <label><input id="hl" type="checkbox" /> Resaltar sendero</label>
+            <label><input id="lbl" type="checkbox" checked /> Etiquetas</label>
+          </div>
+          <label class="wide">Relieve vertical <input id="exag" type="range" min="1" max="8" step="0.5" value="3" /> <span id="exag-v">3×</span></label>
+        </div>
+      </div>
+    </div>
+
+    <div id="tour" hidden>
+      <div id="vignette"></div>
+      <div id="lm-layer"></div>
+      <div id="tour-bar">
+        <button id="tour-play" title="Pausa / continuar (espacio)" aria-label="Pausa o continuar">⏸</button>
+        <span id="tour-info"></span>
+        <label class="speed">Velocidad
+          <select id="tour-speed">
+            <option value="0.04">Lenta</option>
+            <option value="0.12" selected>Normal</option>
+            <option value="0.3">Rápida</option>
+            <option value="0.8">Muy rápida</option>
+          </select>
+        </label>
+        <button id="tour-exit" title="Salir (Esc)" aria-label="Salir del recorrido">✕ Salir</button>
+        <input id="tour-seek" type="range" min="0" max="1000" value="0" aria-label="Progreso del recorrido" />
+      </div>
+      <div id="tour-banner"></div>
+    </div>
+
+    <div id="empty">Elige una ruta de la lista para cargar su mapa</div>
+    <div id="loading" hidden>Cargando terreno…</div>
+  </main>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

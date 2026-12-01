@@ -1,0 +1,12 @@
+{
+  "name": "rutas-dr",
+  "version": "0.1.0",
+  "description": "Visor 3D de rutas de senderismo de República Dominicana",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.11" },
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "build:data": "node scripts/build-routes.mjs"
+  }
+}

@@ -1,0 +1,182 @@
+/* =========================================================
+   Rutas DR — estilos. Escritorio primero; la parte móvil está al final
+   (@media "MQ": pantallas estrechas, o teléfonos en horizontal).
+   ========================================================= */
+:root {
+  --font: "Courier New", ui-monospace, monospace;
+  --bar-h: 48px;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; height: 100dvh; overflow: hidden; overscroll-behavior: none; font-family: var(--font); color: #f3f1e7; background: #1b1b1b; -webkit-text-size-adjust: 100%; }
+body { display: flex; }
+button, select, input[type=range], label { touch-action: manipulation; }
+[hidden] { display: none !important; }
+
+/* ---- lista de rutas ---- */
+#sidebar { width: 320px; flex: none; display: flex; flex-direction: column; background: #2b2b2b; border-right: 4px solid #111; padding: 14px; }
+#sidebar h1 { margin: 0; font-size: 22px; letter-spacing: 1px; }
+.sub { margin: 4px 0 12px; color: #aaa; font-size: 12px; }
+#routes { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 0 1 auto; max-height: 35%; }
+#routes li { padding: 9px 10px; margin-bottom: 6px; background: #3b3b3b; border: 3px solid #1c1c1c; border-bottom-color: #555; border-right-color: #555; cursor: pointer; }
+#routes li:hover { background: #4a4a4a; }
+#routes li.active { background: #4f7a32; border-color: #2d4a1b; }
+#routes .n { font-size: 14px; font-weight: bold; }
+#routes .m { font-size: 12px; color: #ccc; margin-top: 3px; display: flex; gap: 8px; align-items: center; }
+.badge { padding: 1px 6px; font-size: 11px; color: #111; background: #bbb; }
+.badge.hiking { background: #7fd05a; } .badge.mountain_hiking { background: #f0a030; }
+.badge.demanding_mountain_hiking, .badge.alpine_hiking { background: #e0523a; }
+#poi-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 8px; }
+#poi-panel h3 { margin: 0 0 6px; font-size: 13px; color: #ccc; }
+#pois { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+#pois li { display: grid; grid-template-columns: 22px 1fr; column-gap: 6px; padding: 6px 8px; margin-bottom: 4px; background: #343434; border-left: 5px solid var(--c); cursor: pointer; font-size: 12px; }
+#pois li:hover { background: #444; }
+#pois .ic { grid-row: 1 / span 2; align-self: center; }
+#pois .ty { color: #aaa; font-size: 11px; }
+#pois .leg { grid-column: 2; color: #9fcf7f; font-size: 11px; }
+#pois .leg:empty { display: none; }
+.attr { font-size: 10px; color: #888; margin: 10px 0 0; }
+#appbar, #scrim, #drawer-close { display: none; } /* solo móvil */
+
+/* ---- mapa ---- */
+main { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+#view { position: absolute; inset: 0; }
+#view canvas { display: block; width: 100%; height: 100%; }
+#labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
+body.nolabels #labels { display: none; }
+.poi-label { display: flex; align-items: center; gap: 4px; padding: 2px 7px; font: 12px/1.2 var(--font); color: #fff; background: rgba(20,20,20,.78); border-left: 4px solid var(--c); white-space: nowrap; transform: translateY(-4px); text-shadow: 1px 1px #000; }
+#empty, #loading { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; pointer-events: none; font-size: 18px; color: #fff; text-shadow: 2px 2px #000; z-index: 5; }
+#loading { background: rgba(0,0,0,.45); }
+
+/* ---- paneles inferiores: ficha de la ruta y perfil ---- */
+#bottom { position: absolute; left: 14px; right: 14px; bottom: 14px; z-index: 2; display: flex; flex-wrap: wrap-reverse; gap: 10px; align-items: flex-end; pointer-events: none; }
+#bottom > * { pointer-events: auto; }
+#hud { background: rgba(20,20,20,.8); border: 3px solid #111; padding: 10px 14px; max-width: 420px; }
+#hud-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#hud h2 { margin: 0 0 4px; font-size: 16px; }
+#sheet-toggle { display: none; }
+#hud p { margin: 0 0 8px; font-size: 12px; color: #ddd; }
+#hud .hint { margin: 0 0 6px; font-size: 11px; color: #9fb8a0; }
+#hud label { font-size: 12px; display: inline-block; margin-right: 14px; }
+#hud .ctl { display: block; }
+#hud select { font: inherit; background: #333; color: #fff; border: 2px solid #111; }
+#profile { position: relative; flex: 1 1 320px; min-width: 300px; height: 170px; background: rgba(20,20,20,.8); border: 3px solid #111; }
+#prof-canvas { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
+#prof-tip { position: absolute; top: 3px; left: 44px; right: 8px; font-size: 11px; color: #ddd; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button.primary { display: block; width: 100%; margin: 4px 0 8px; padding: 7px 10px; font: bold 13px var(--font); color: #fff; background: #4f7a32; border: 3px solid #2d4a1b; border-bottom-color: #8fc45a; border-right-color: #8fc45a; cursor: pointer; }
+button.primary:hover { background: #5f9040; }
+body.touring #profile { height: 120px; }
+
+/* ---- minimapa ---- */
+#minimap { position: absolute; top: 14px; right: 14px; z-index: 4; width: 190px; background: rgba(20,20,20,.85); border: 3px solid #111; }
+#mm-canvas { display: block; width: 100%; aspect-ratio: 1; cursor: crosshair; touch-action: none; }
+#mm-cap { padding: 3px 6px; font-size: 10px; color: #bbb; text-align: center; }
+body.touring #minimap { top: auto; bottom: 150px; }
+
+/* ---- recorrido guiado ---- */
+#tour { position: absolute; inset: 0; z-index: 3; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 10px; }
+#vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,.38) 100%); z-index: -1; }
+#lm-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: -1; }
+#tour-bar { display: flex; align-items: center; gap: 8px 10px; width: 100%; max-width: 620px; padding: 8px 12px; background: rgba(20,20,20,.82); border: 3px solid #111; pointer-events: auto; font-size: 12px; flex-wrap: wrap; justify-content: center; }
+#tour-bar button { font: bold 13px var(--font); color: #fff; background: #3b3b3b; border: 2px solid #111; padding: 4px 10px; cursor: pointer; }
+#tour-bar button:hover { background: #555; }
+#tour-bar select { font: inherit; background: #333; color: #fff; border: 2px solid #111; }
+#tour-info { flex: 1 1 auto; min-width: 0; text-align: center; color: #d6f0b0; }
+#tour-seek { flex: 1 1 100%; order: 5; }
+#tour-banner { max-width: 520px; padding: 10px 18px; text-align: center; font-size: 15px; line-height: 1.4; background: rgba(20,20,20,.82); border: 3px solid #111; opacity: 0; transform: translateY(-8px); transition: opacity .5s, transform .5s; }
+#tour-banner.show { opacity: 1; transform: none; }
+#tour-banner:not(.show) { visibility: hidden; height: 0; padding: 0; border: 0; }
+#tour-banner span { font-size: 12px; color: #ccc; }
+#tour-banner .ic { font-size: 20px; }
+.lm { pointer-events: auto; cursor: pointer; position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 5px; padding: 3px 8px; font-size: 12px; white-space: nowrap; color: #fff6cf; background: rgba(40,28,6,.78); border: 2px solid #ffd36b; text-shadow: 1px 1px #000; }
+.lm .arr { color: #ffd36b; font-size: 13px; }
+.lm.occ { opacity: .8; border-style: dashed; }
+
+/* =========================================================
+   MÓVIL: pantallas estrechas o teléfono en horizontal
+   ========================================================= */
+@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+  body { display: block; }
+  main { position: fixed; inset: 0; }
+
+  /* barra superior */
+  #appbar { display: flex; align-items: center; gap: 8px; position: fixed; top: 0; left: 0; right: 0; z-index: 10; height: calc(var(--bar-h) + var(--safe-t)); padding: var(--safe-t) calc(8px + var(--safe-r)) 0 calc(8px + var(--safe-l)); background: rgba(28,28,28,.94); border-bottom: 3px solid #111; }
+  #appbar button { flex: none; width: 44px; height: 40px; font-size: 22px; line-height: 1; color: #fff; background: #3b3b3b; border: 2px solid #111; border-bottom-color: #666; border-right-color: #666; }
+  #appbar .ttl { flex: none; font-weight: bold; font-size: 16px; }
+  #appbar-route { flex: 1; min-width: 0; font-size: 12px; color: #bbb; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.touring #appbar { display: none; }
+
+  /* lista de rutas como menú lateral */
+  #sidebar { position: fixed; top: 0; bottom: 0; left: 0; z-index: 30; width: min(88vw, 380px); padding: calc(14px + var(--safe-t)) 14px calc(14px + var(--safe-b)) calc(14px + var(--safe-l)); overflow-y: auto; -webkit-overflow-scrolling: touch; transform: translateX(-105%); transition: transform .25s ease; }
+  body.drawer-open #sidebar { transform: none; box-shadow: 0 0 40px rgba(0,0,0,.6); }
+  #scrim { display: block; position: fixed; inset: 0; z-index: 25; background: rgba(0,0,0,.55); opacity: 0; pointer-events: none; transition: opacity .25s; }
+  body.drawer-open #scrim { opacity: 1; pointer-events: auto; }
+  #drawer-close { display: block; position: absolute; top: calc(10px + var(--safe-t)); right: 10px; width: 40px; height: 40px; font-size: 18px; color: #fff; background: #3b3b3b; border: 2px solid #111; }
+  #routes { max-height: none; overflow: visible; }
+  #routes li { padding: 12px 12px; }
+  #routes .n { font-size: 15px; }
+  #poi-panel { flex: none; }
+  #pois { overflow: visible; }
+  #pois li { padding: 9px 10px; font-size: 13px; }
+  #pois .ty, #pois .leg { font-size: 12px; }
+
+  /* mapa */
+  .poi-label { font-size: 11px; padding: 1px 5px; }
+  #empty, #loading { font-size: 16px; }
+
+  /* ficha de la ruta: panel inferior plegable */
+  #bottom { left: 0; right: 0; bottom: 0; padding: 0 8px calc(8px + var(--safe-b)) 8px; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 6px; max-height: 66dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  #hud { max-width: none; width: 100%; padding: 8px 10px; }
+  #hud h2 { margin: 0; font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #sheet-toggle { display: block; flex: none; width: 44px; height: 36px; font-size: 16px; color: #fff; background: #3b3b3b; border: 2px solid #111; }
+  button.primary { margin: 6px 0 0; padding: 12px 10px; font-size: 15px; }
+  #hud-more { display: none; margin-top: 8px; }
+  body.sheet-open #hud-more { display: block; }
+  #hud p { font-size: 13px; }
+  #hud .ctl { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 8px; }
+  #hud label { font-size: 13px; margin-right: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
+  #hud label.wide { display: flex; width: 100%; }
+  #hud select { padding: 6px 8px; font-size: 14px; min-height: 36px; }
+  #hud input[type=checkbox] { width: 20px; height: 20px; }
+  #hud input[type=range], #tour-seek { height: 32px; accent-color: #7fd05a; }
+  #hud input[type=range] { flex: 1; min-width: 0; }
+  #profile { display: none; flex: none; min-width: 0; width: 100%; height: 140px; }
+  body.sheet-open #profile { display: block; }
+  body.touring #bottom { display: none; }
+
+  /* minimapa, más pequeño y bajo la barra */
+  #minimap { top: calc(var(--bar-h) + var(--safe-t) + 8px); right: calc(8px + var(--safe-r)); width: 108px; border-width: 2px; }
+  #mm-cap { display: none; }
+  body.touring #minimap { top: auto; bottom: calc(10px + var(--safe-b)); }
+
+  /* recorrido guiado */
+  #tour { padding: calc(8px + var(--safe-t)) calc(8px + var(--safe-r)) 0 calc(8px + var(--safe-l)); gap: 6px; }
+  #tour-bar { padding: 6px 8px; gap: 6px 8px; font-size: 12px; }
+  #tour-bar button { min-height: 40px; min-width: 44px; font-size: 14px; }
+  #tour-bar select { min-height: 36px; font-size: 13px; padding: 4px 6px; }
+  #tour-bar .speed { display: inline-flex; align-items: center; gap: 4px; }
+  #tour-info { font-size: 12px; }
+  #tour-banner { max-width: 100%; padding: 8px 12px; font-size: 13px; }
+  #tour-banner span { font-size: 11px; }
+  #tour-banner .ic { font-size: 17px; }
+  .lm { font-size: 11px; padding: 2px 6px; }
+}
+
+/* teléfono en horizontal: todo más compacto, sin panel de detalles */
+@media (max-height: 520px) and (max-width: 1000px) {
+  :root { --bar-h: 40px; }
+  #appbar button { height: 34px; }
+  #hud-more, #profile, body.sheet-open #hud-more, body.sheet-open #profile { display: none; }
+  #sheet-toggle { display: none; }
+  #bottom { left: auto; right: 8px; width: min(46vw, 360px); max-height: none; padding: 0 0 calc(6px + var(--safe-b)); }
+  #minimap { width: 92px; }
+  #tour-bar { max-width: 560px; flex-wrap: nowrap; }
+  #tour-seek { flex: 1 1 120px; order: 0; }
+  #tour-info { display: none; }
+  #tour-bar .speed { font-size: 0; } /* solo el selector, sin la palabra */
+  #tour-bar .speed select { font-size: 13px; }
+  #tour-banner { max-width: 70%; }
+}

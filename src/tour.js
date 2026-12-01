@@ -1,0 +1,274 @@
+// Recorrido guiado en primera persona a lo largo de la ruta completa.
+import * as THREE from 'three';
+import { gradeAt } from './profile.js';
+import { POI_TYPES } from './markers.js';
+
+const $ = (id) => document.getElementById(id);
+const f1 = (n) => n.toFixed(1).replace('.', ',');
+
+const EYE = 0.42;       // altura de los ojos sobre el terreno (unidades de mundo; 1 unidad = 1 celda)
+const LOOK = 3.5;       // distancia de la mirada por delante (celdas)
+const LABEL_RANGE = 26; // las etiquetas de puntos solo se ven si están cerca
+const FOV = 68;
+
+const lerpAngle = (a, b, t) => {
+  let d = ((b - a + Math.PI) % (2 * Math.PI)) - Math.PI;
+  if (d < -Math.PI) d += 2 * Math.PI;
+  return a + d * t;
+};
+
+export function createTour({ camera, controls, scene, canvas, cursor, getCurrent, onCursor }) {
+  const st = {
+    active: false, playing: false, u: 0, speed: 0.12, // speed en km/s simulados
+    curve: null, total: 1, prof: null, cur: null, off: new THREE.Vector3(),
+    yaw: 0, pitch: 0, yawOff: 0, pitchOff: 0, dragging: false, haveDir: false, phase: 0, fog: null, lms: [], lock: null,
+    lastStop: -1, bannerT: 0, frame: 0, saved: null,
+  };
+
+  function buildCurve(cur) {
+    const { prof, built } = cur, off = cur.built.mesh.position;
+    // altura del terreno bajo cada muestra (cada 50 m), suavizada para que la cámara no tiemble
+    const raw = prof.pts.map((p) => built.hAt(p.fx, p.fy));
+    const ys = raw.map((_, i) => {
+      let s = 0, n = 0;
+      for (let k = Math.max(0, i - 3); k <= Math.min(raw.length - 1, i + 3); k++) { s += raw[k]; n++; }
+      return s / n;
+    });
+    // nunca por debajo del terreno real (el suavizado puede "hundir" la cámara en las crestas)
+    const pts = prof.pts.map((p, i) => new THREE.Vector3(p.fx + off.x, Math.max(ys[i], raw[i]) + EYE, p.fy + off.z));
+    const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+    curve.arcLengthDivisions = Math.max(200, pts.length * 4);
+    curve.updateArcLengths();
+    return curve;
+  }
+
+  function setPlayIcon() { $('tour-play').textContent = st.playing ? '⏸' : '▶'; }
+
+  function showBanner(html) {
+    const b = $('tour-banner');
+    b.innerHTML = html;
+    b.classList.add('show');
+    st.bannerT = 4.5;
+  }
+
+  // ---- cumbres de referencia: etiqueta en pantalla que se ve aunque el relieve o los árboles las tapen ----
+  function createLandmarkLabels() {
+    st.lms = (st.cur.landmarks ?? []).map((lm) => {
+      const el = document.createElement('div');
+      el.className = 'lm';
+      el.innerHTML = '<span class="arr">▲</span><span class="t"></span>';
+      el.title = 'Clic para mirar hacia aquí';
+      el.addEventListener('click', () => { st.lock = { pos: lm.position.clone(), t: 9 }; });
+      $('lm-layer').appendChild(el);
+      return { lm, el, t: el.querySelector('.t'), arr: el.querySelector('.arr') };
+    });
+  }
+
+  const _v = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3();
+  function updateLandmarkLabels() {
+    const W = canvas.clientWidth, H = canvas.clientHeight, MARGIN = 38;
+    const cr = canvas.getBoundingClientRect();
+    const top = Math.max(MARGIN, Math.max($('tour-bar').getBoundingClientRect().bottom, $('tour-banner').classList.contains('show') ? $('tour-banner').getBoundingClientRect().bottom : 0) - cr.top + 16);
+    const { cellM } = st.cur.terrain, hAt = st.cur.built.hAt;
+    const aspect = camera.aspect, f = 1 / Math.tan((camera.fov * Math.PI) / 360);
+    camera.updateMatrixWorld();
+    const inv = camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    const camLocal = _d.copy(camera.position).sub(st.off);
+    for (const L of st.lms) {
+      const p = L.lm.position; // local
+      _v.copy(p).add(st.off); _v.y += 1.0;
+      _c.copy(_v).applyMatrix4(inv); // espacio de la cámara: x derecha, y arriba, -z adelante
+      const front = _c.z < -0.1;
+      let sx = 0, sy = 0, onScreen = false, hidden = false;
+      if (front) {
+        sx = ((_c.x / -_c.z) * f / aspect * 0.5 + 0.5) * W;
+        sy = (1 - ((_c.y / -_c.z) * f * 0.5 + 0.5)) * H;
+        onScreen = sx > MARGIN && sx < W - MARGIN && sy > MARGIN && sy < H - MARGIN;
+        if (onScreen && sy < top) { sy = top; hidden = true; } // la cumbre queda tras la barra: etiqueta debajo, flecha arriba
+      }
+      let ang = 0;
+      if (!onScreen) { // flecha en el borde, hacia donde está la cumbre
+        let dx = _c.x, dy = -_c.y;
+        if (!front && Math.abs(dx) < 1e-3) dx = 1; // justo detrás: a la derecha
+        if (!front) dx = dx || 1;
+        const cy = (top + H - MARGIN) / 2, hy = (H - MARGIN - top) / 2;
+        const k = Math.min((W / 2 - MARGIN) / Math.abs(dx || 1e-6), hy / Math.abs(dy || 1e-6));
+        sx = W / 2 + dx * k; sy = cy + dy * k;
+        ang = Math.atan2(dy, dx);
+      }
+      // ¿la tapa el relieve? se muestrea la línea de visión sobre el terreno
+      let occ = false;
+      const ty = p.y + 0.6;
+      for (let i = 1; i < 30; i++) {
+        const u = i / 30;
+        if (hAt(camLocal.x + (p.x - camLocal.x) * u, camLocal.z + (p.z - camLocal.z) * u) > camLocal.y + (ty - camLocal.y) * u + 0.05) { occ = true; break; }
+      }
+      const km = Math.hypot(p.x - camLocal.x, p.z - camLocal.z) * cellM / 1000;
+      L.t.textContent = `${L.lm.name ?? 'Cumbre'}${L.lm.ele ? ` · ${L.lm.ele} m` : ''} · ${f1(km)} km${occ ? ' · tras el relieve' : ''}`;
+      if (hidden) ang = -Math.PI / 2;
+      L.arr.style.display = onScreen && !hidden ? 'none' : '';
+      L.arr.style.transform = `rotate(${ang + Math.PI / 2}rad)`;
+      L.el.classList.toggle('occ', occ);
+      L.sx = sx; L.sy = sy; L.w = L.el.offsetWidth;
+    }
+    // separar etiquetas que se pisan (de arriba abajo) y mantenerlas dentro de la pantalla
+    const sorted = [...st.lms].sort((a, b) => a.sy - b.sy);
+    let lastY = -Infinity;
+    for (const L of sorted) {
+      L.sy = Math.max(L.sy, lastY + 27); lastY = L.sy;
+      L.sx = Math.min(W - L.w / 2 - 6, Math.max(L.w / 2 + 6, L.sx));
+      L.el.style.transform = `translate(${L.sx.toFixed(1)}px, ${Math.min(L.sy, H - 20).toFixed(1)}px) translate(-50%, -50%)`;
+    }
+  }
+
+  /** salta al punto del sendero más cercano a una celda del mapa (desde el minimapa) */
+  function seekToCell(fx, fy) {
+    if (!st.active) return;
+    let bi = 0, bd = Infinity;
+    st.prof.pts.forEach((p, i) => { const d = (p.fx - fx) ** 2 + (p.fy - fy) ** 2; if (d < bd) { bd = d; bi = i; } });
+    st.u = st.prof.pts[bi].km / st.total;
+    st.lastStop = -1; st.haveDir = false;
+    if (!st.playing) update(0);
+  }
+
+  function start() {
+    const cur = getCurrent();
+    if (!cur?.prof || st.active) return;
+    st.cur = cur; st.prof = cur.prof; st.off.copy(cur.built.mesh.position);
+    st.curve = buildCurve(cur);
+    st.total = cur.prof.total;
+    st.saved = { pos: camera.position.clone(), tgt: controls.target.clone(), near: camera.near, fov: camera.fov };
+    // atmósfera: la niebla cercana desvanece las montañas lejanas
+    st.fog = scene.fog;
+    scene.fog = new THREE.Fog(st.fog.color.clone(), 12, cur.built.N * 0.8);
+    st.active = true; st.playing = true; st.u = 0; st.haveDir = false; st.lastStop = -1;
+    st.yawOff = st.pitchOff = 0;
+    controls.enabled = false;
+    camera.near = 0.05; camera.fov = FOV; camera.updateProjectionMatrix();
+    cursor.visible = false;
+    $('hud').hidden = true;
+    createLandmarkLabels();
+    document.body.classList.add('touring');
+    $('tour').hidden = false;
+    $('tour-seek').value = 0;
+    $('tour-banner').classList.remove('show');
+    setPlayIcon();
+    update(0);
+    showBanner(`<span class="ic">🥾</span> <b>${cur.route.name}</b><br><span>${f1(st.total)} km · arrastra para mirar alrededor · espacio = pausa</span>`);
+  }
+
+  function stop() {
+    if (!st.active) return;
+    st.active = false; st.playing = false;
+    const s = st.saved;
+    camera.position.copy(s.pos); controls.target.copy(s.tgt);
+    camera.near = s.near; camera.fov = s.fov; camera.updateProjectionMatrix();
+    if (st.fog) scene.fog = st.fog;
+    controls.enabled = true; controls.update();
+    for (const it of st.cur.markers?.items ?? []) it.label.style.opacity = '';
+    for (const l of st.lms) l.el.remove();
+    st.lms = [];
+    $('tour').hidden = true;
+    document.body.classList.remove('touring');
+    $('hud').hidden = false;
+    onCursor(-1);
+  }
+
+  function update(dt) {
+    if (!st.active) return;
+    if (st.playing) {
+      st.u += (st.speed * dt) / st.total;
+      if (st.u >= 1) {
+        st.u = 1; st.playing = false; setPlayIcon();
+        const last = st.prof.stops.at(-1);
+        showBanner(`<span class="ic">🏁</span> <b>Fin del recorrido</b><br><span>${f1(st.total)} km · ↑${Math.round(st.prof.up)} m ↓${Math.round(st.prof.down)} m${last ? ` · ${last.name}` : ''}</span>`);
+      }
+    }
+    const u = st.u, L = st.curve.getLength();
+    const pos = st.curve.getPointAt(u);
+    const ahead = st.curve.getPointAt(Math.min(1, u + LOOK / L));
+    const dir = ahead.clone().sub(pos);
+    if (dir.lengthSq() > 1e-6) {
+      const yawT = Math.atan2(dir.x, dir.z);
+      const pitchT = Math.max(-0.5, Math.min(0.5, Math.asin(dir.y / dir.length()))) * 0.45; // la mirada sigue la pendiente solo en parte
+      if (!st.haveDir) { st.yaw = yawT; st.pitch = pitchT; st.haveDir = true; }
+      else {
+        const k = 1 - Math.exp(-dt * 3.2);
+        st.yaw = lerpAngle(st.yaw, yawT, dt ? k : 1); st.pitch += (pitchT - st.pitch) * (dt ? k : 1);
+      }
+    }
+    if (st.lock && !st.dragging) {
+      // mirar hacia la cumbre elegida (se mantiene unos segundos y luego la vista vuelve al frente)
+      st.lock.t -= dt;
+      const dx = st.lock.pos.x + st.off.x - pos.x, dz = st.lock.pos.z + st.off.z - pos.z, dy = st.lock.pos.y + 6 - pos.y;
+      const wantYaw = Math.atan2(dx, dz), wantPitch = Math.atan2(dy, Math.hypot(dx, dz));
+      const k = 1 - Math.exp(-dt * 4);
+      const dyaw = ((wantYaw - st.yaw + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+      st.yawOff += (dyaw - st.yawOff) * (dt ? k : 1);
+      st.pitchOff += ((wantPitch - st.pitch) - st.pitchOff) * (dt ? k : 1);
+      if (st.lock.t <= 0) st.lock = null;
+    } else if (!st.dragging) { const d = Math.exp(-dt * 0.7); st.yawOff *= d; st.pitchOff *= d; } // la vista vuelve sola al frente
+    const yaw = st.yaw + st.yawOff, pitch = Math.max(-1.2, Math.min(1.2, st.pitch + st.pitchOff));
+    if (st.playing) st.phase += dt * 1.9;
+    camera.position.copy(pos);
+    camera.position.y += Math.sin(st.phase * Math.PI * 2) * 0.012; // balanceo al caminar
+    camera.lookAt(pos.x + Math.sin(yaw) * Math.cos(pitch), pos.y + Math.sin(pitch), pos.z + Math.cos(yaw) * Math.cos(pitch));
+
+    camera.rotateZ(Math.sin(st.phase * Math.PI) * 0.004);
+    updateLandmarkLabels();
+
+    // datos en pantalla
+    const km = u * st.total, idx = Math.min(st.prof.pts.length - 1, Math.round(km / 0.05));
+    const p = st.prof.pts[idx], g = gradeAt(st.prof, idx);
+    $('tour-info').textContent = `km ${f1(km)} / ${f1(st.total)} · ${Math.round(p.ele)} m · ${g >= 0 ? '+' : ''}${Math.round(g)} %`;
+    if (document.activeElement !== $('tour-seek')) $('tour-seek').value = Math.round(u * 1000);
+    if ((st.frame++ & 3) === 0) onCursor(idx);
+
+    // aviso al pasar por un punto
+    const stops = st.prof.stops;
+    let passed = -1;
+    for (let i = 0; i < stops.length; i++) if (stops[i].km <= km + 0.02) passed = i;
+    if (passed !== st.lastStop) {
+      if (passed >= 0 && st.lastStop !== passed && (passed > st.lastStop || !st.playing)) {
+        const s = stops[passed], t = POI_TYPES[s.type];
+        const leg = st.prof.legs.find((l) => l.to === s);
+        showBanner(`<span class="ic">${t.icon}</span> <b>${s.name}</b>${s.ele ? ` · ${s.ele} m` : ''}<br><span>${t.label} · km ${f1(s.km)}${leg ? ` · tramo anterior ${f1(leg.km)} km, ↑${Math.round(leg.up)} m` : ''}</span>`);
+      }
+      st.lastStop = passed;
+    }
+    if (st.bannerT > 0 && (st.bannerT -= dt) <= 0) $('tour-banner').classList.remove('show');
+
+    // etiquetas: solo los puntos cercanos
+    for (const it of st.cur.markers?.items ?? []) {
+      const d = pos.distanceTo(it.position.clone().add(st.off));
+      it.label.style.opacity = d < LABEL_RANGE ? '' : '0';
+    }
+  }
+
+  // ---- controles ----
+  $('tour-play').addEventListener('click', () => {
+    if (st.u >= 1) st.u = 0;
+    st.playing = !st.playing; setPlayIcon();
+  });
+  $('tour-speed').addEventListener('change', (e) => { st.speed = +e.target.value; });
+  $('tour-seek').addEventListener('input', (e) => { st.u = +e.target.value / 1000; st.lastStop = -1; if (!st.playing) update(0); });
+  $('tour-exit').addEventListener('click', stop);
+  addEventListener('keydown', (e) => {
+    if (!st.active) return;
+    if (e.key === 'Escape') stop();
+    else if (e.key === ' ' && e.target === document.body) { e.preventDefault(); $('tour-play').click(); }
+  });
+  canvas.addEventListener('pointerdown', (e) => { if (st.active) { st.lock = null; st.dragging = true; st.lx = e.clientX; st.ly = e.clientY; canvas.setPointerCapture(e.pointerId); } });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!st.active || !st.dragging) return;
+    const dx = e.clientX - st.lx, dy = e.clientY - st.ly;
+    st.lx = e.clientX; st.ly = e.clientY;
+    st.yawOff -= dx * 0.005;
+    st.pitchOff -= dy * 0.004;
+  });
+  const endDrag = () => { st.dragging = false; };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+
+  return { start, stop, update, seekToCell, get active() { return st.active; } };
+}
