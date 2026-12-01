@@ -13,6 +13,11 @@ export const POI_TYPES = {
   summit: { label: 'Cumbre', icon: '⛰️', color: '#e8453c' },
 };
 
+// zonas de clic invisibles (más grandes que lo que se ve, para que sea fácil acertar, también con el dedo)
+const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+const hitSphere = new THREE.SphereGeometry(2.1, 8, 6);
+const osmUrl = (source) => (source?.startsWith('node/') ? 'https://www.openstreetmap.org/' + source : null);
+
 const poleGeo = new THREE.CylinderGeometry(0.07, 0.07, 1, 6).translate(0, 0.5, 0);
 const headGeo = new THREE.SphereGeometry(0.42, 12, 8);
 
@@ -24,7 +29,7 @@ const headGeo = new THREE.SphereGeometry(0.42, 12, 8);
  */
 export function buildMarkers(pois, toCell, heightAt, poleH = 3) {
   const group = new THREE.Group();
-  const items = [];
+  const items = [], pickables = [];
   for (const poi of pois) {
     const t = POI_TYPES[poi.type] ?? POI_TYPES.rest;
     const [fx, fy] = toCell(poi.lon, poi.lat);
@@ -47,11 +52,17 @@ export function buildMarkers(pois, toCell, heightAt, poleH = 3) {
 
     const m = new THREE.Group();
     m.position.set(fx, y, fy);
-    m.add(pole, head, label);
+    const info = { kind: 'poi', icon: t.icon, name: poi.name, typeLabel: t.label, ele: poi.ele, km: poi.km, note: poi.note, derived: poi.source === 'derived', url: osmUrl(poi.source) };
+    const hit = new THREE.Mesh(hitSphere, hitMat);
+    hit.position.y = poleH * 0.7;
+    hit.userData.info = info;
+    hit.userData.samples = [-poleH * 0.7, 0, poleH * 0.3 + 0.4, poleH * 0.3 + 1.1]; // base, poste, cabeza y etiqueta
+    pickables.push(hit);
+    m.add(pole, head, label, hit);
     group.add(m);
-    items.push({ poi, position: new THREE.Vector3(fx, y, fy), label: el });
+    items.push({ poi, position: new THREE.Vector3(fx, y, fy), label: el, info });
   }
-  return { group, items };
+  return { group, items, pickables };
 }
 
 /**
@@ -60,12 +71,13 @@ export function buildMarkers(pois, toCell, heightAt, poleH = 3) {
  * @returns {{group, items:[{name, ele, position}]}} posiciones en coordenadas locales del mapa
  */
 export function buildLandmarks(list, toCell, heightAt, N) {
-  const group = new THREE.Group(), items = [];
+  const group = new THREE.Group(), items = [], pickables = [];
   const H = 16;
   const beamGeo = new THREE.CylinderGeometry(0.25, 0.9, 1, 10, 1, true).translate(0, 0.5, 0);
   const beamMat = new THREE.MeshBasicMaterial({ color: '#ffe08a', transparent: true, opacity: 0.55, depthWrite: false, fog: false });
   const capGeo = new THREE.SphereGeometry(1.3, 12, 8);
   const capMat = new THREE.MeshBasicMaterial({ color: '#fff2b0', fog: false });
+  const hitCol = new THREE.CylinderGeometry(1.5, 1.5, 1, 8).translate(0, 0.5, 0);
   for (const l of list) {
     const [fx, fy] = toCell(l.lon, l.lat);
     if (fx < 0.5 || fy < 0.5 || fx > N - 0.5 || fy > N - 0.5) continue; // fuera del terreno cargado
@@ -74,8 +86,42 @@ export function buildLandmarks(list, toCell, heightAt, N) {
     beam.scale.y = H; beam.position.set(fx, y, fy);
     const cap = new THREE.Mesh(capGeo, capMat);
     cap.position.set(fx, y + H + 0.6, fy);
-    group.add(beam, cap);
-    items.push({ name: l.name, ele: l.ele, position: new THREE.Vector3(fx, y, fy) });
+    const info = { kind: 'peak', icon: '⛰️', name: l.name, typeLabel: 'Cumbre de referencia', ele: l.ele, url: osmUrl(l.source) };
+    const hit = new THREE.Mesh(hitCol, hitMat);
+    hit.scale.y = H + 4; hit.position.set(fx, y, fy);
+    hit.userData.info = info;
+    hit.userData.samples = [0, H * 0.35, H * 0.7, H + 0.6]; // base, haz y esfera superior
+    group.add(beam, cap, hit);
+    pickables.push(hit);
+    items.push({ name: l.name, ele: l.ele, kind: 'peak', position: new THREE.Vector3(fx, y, fy), info });
   }
-  return { group, items };
+  return { group, items, pickables };
+}
+
+/**
+ * Valles: etiqueta flotante y zona clicable. La zona pintada en el suelo la dibuja smooth.js a partir de route.valleys.
+ * @returns {{group, items:[{name, ele, kind, position, radiusCells, info}], pickables}}
+ */
+export function buildValleys(list, toCell, heightAt, N, cellM) {
+  const group = new THREE.Group(), items = [], pickables = [];
+  for (const v of list) {
+    const [fx, fy] = toCell(v.lon, v.lat);
+    if (fx < 0.5 || fy < 0.5 || fx > N - 0.5 || fy > N - 0.5) continue; // fuera del terreno cargado
+    const y = heightAt(fx, fy), radiusCells = (v.radiusKm * 1000) / cellM;
+    const el = document.createElement('div');
+    el.className = 'poi-label valley';
+    el.innerHTML = '<span class="ic">🏞️</span><span class="tx"></span>';
+    el.querySelector('.tx').textContent = v.name + (v.ele ? ` · ${v.ele} m` : '');
+    const label = new CSS2DObject(el);
+    label.position.set(fx, y + 2.2, fy);
+    const info = { kind: 'valley', icon: '🏞️', name: v.name, typeLabel: 'Valle', ele: v.ele, note: v.note ?? 'Zona aproximada', derived: v.source === 'derived', url: osmUrl(v.source) };
+    const hit = new THREE.Mesh(hitSphere, hitMat);
+    hit.scale.setScalar(Math.max(1, radiusCells * 0.5)); hit.position.set(fx, y + 1, fy);
+    hit.userData.info = info;
+    hit.userData.samples = [0, 1.2]; // centro de la zona y etiqueta
+    group.add(label, hit);
+    pickables.push(hit);
+    items.push({ name: v.name, ele: v.ele, kind: 'valley', position: new THREE.Vector3(fx, y, fy), radiusCells, info });
+  }
+  return { group, items, pickables };
 }

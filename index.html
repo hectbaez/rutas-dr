@@ -44,6 +44,16 @@
     </div>
 
     <div id="bottom">
+      <div id="info-card" hidden>
+        <button id="info-close" aria-label="Cerrar">✕</button>
+        <div class="info-head"><span id="info-ic"></span><h3 id="info-name"></h3></div>
+        <p id="info-sub"></p>
+        <p id="info-note" hidden></p>
+        <div class="info-actions">
+          <button id="info-go">Ir aquí</button>
+          <a id="info-osm" target="_blank" rel="noopener" hidden>Ver en OpenStreetMap</a>
+        </div>
+      </div>
       <div id="profile" hidden>
         <canvas id="prof-canvas"></canvas>
         <div id="prof-tip"></div>
@@ -56,6 +66,7 @@
         <button id="tour-start" class="primary">▶ Recorrido guiado (1ª persona)</button>
         <div id="hud-more">
           <p id="hud-stats"></p>
+          <p id="hud-range" class="hint" hidden></p>
           <p class="hint" id="hint"></p>
           <div class="ctl">
             <label>Estilo <select id="style"><option value="smooth" selected>Realista</option><option value="blocks">Bloques</option></select></label>

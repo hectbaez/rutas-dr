@@ -22,7 +22,7 @@ export function createMinimap({ canvas, onPick }) {
   let m = null, dragging = false;
 
   /** Prepara la imagen base (relieve sombreado + ríos) y las capas de la ruta. */
-  function setup({ terrain, route, markers, landmarks }) {
+  function setup({ terrain, route, markers, landmarks, valleys = [] }) {
     const { N, cellM, elev, toCell } = terrain;
     const base = document.createElement('canvas'); base.width = base.height = N;
     const g = base.getContext('2d'), img = g.createImageData(N, N);
@@ -50,6 +50,7 @@ export function createMinimap({ canvas, onPick }) {
       N, base,
       track: (route.track?.length ? route.track : route.segments.flat()).map((ll) => toCell(...ll)),
       pois: markers.items.map((it) => ({ x: it.position.x, y: it.position.z, color: POI_TYPES[it.poi.type]?.color ?? '#fff' })),
+      zones: valleys.map((v) => ({ x: v.position.x, y: v.position.z, r: v.radiusCells })),
       peaks: landmarks.map((l) => ({ x: l.position.x, y: l.position.z })),
     };
     const dpr = devicePixelRatio || 1;
@@ -64,6 +65,11 @@ export function createMinimap({ canvas, onPick }) {
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(m.base, 0, 0, W, W);
 
+    // valles: disco amarillo-verdoso con borde punteado
+    for (const z of m.zones) {
+      ctx.fillStyle = 'rgba(222,244,120,.30)'; ctx.strokeStyle = 'rgba(244,255,160,.95)'; ctx.lineWidth = 1.4 * (W / 200); ctx.setLineDash([3 * (W / 200), 2.5 * (W / 200)]);
+      ctx.beginPath(); ctx.arc(z.x * s, z.y * s, Math.max(3, z.r * s), 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+    }
     // ruta
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     ctx.strokeStyle = 'rgba(20,12,4,.7)'; ctx.lineWidth = 4.2 * (W / 200);

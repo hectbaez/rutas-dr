@@ -7,6 +7,7 @@ import { overpass } from './overpass.mjs';
 import { ROUTES } from './routes.config.mjs';
 
 const refresh = process.argv.includes('--refresh');
+const keepWater = process.argv.includes('--keep-water'); // conserva los ríos ya guardados en routes.json (sin consultar Overpass)
 const only = process.argv.find(a => a.startsWith('--only='))?.slice(7); // regenerar solo una ruta (las demás se conservan)
 mkdirSync('data/cache', { recursive: true });
 
@@ -107,6 +108,9 @@ async function loadWater(cfg, bbox) {
   return all;
 }
 
+const prevRoutes = new Map((existsSync('data/routes.json') ? JSON.parse(readFileSync('data/routes.json', 'utf8')).routes : []).map(r => [r.id, r]));
+const labelKm = (name) => { const m = /\(([\d.,]+)\s*km\)/i.exec(name ?? ''); return m ? parseFloat(m[1].replace(',', '.')) : null; };
+
 const out = [];
 for (const cfg of ROUTES) {
   if (only && cfg.id !== only) continue;
@@ -125,10 +129,15 @@ for (const cfg of ROUTES) {
   // etapas: cada una se encadena por separado (permite pasar dos veces por un punto, p. ej. un ramal a la cumbre)
   const legsCfg = cfg.legs ?? [{ pick: () => true, from: [pois[0].lon, pois[0].lat] }];
   const track = [], legRanges = [], gaps = [];
-  let unused = 0;
+  let unused = 0, nominal = 0, nominalLabeled = 0;
   for (const lg of legsCfg) {
     const lw = ways.filter(lg.pick);
     if (!lw.length) throw new Error(`${cfg.id}: una etapa no tiene tramos`);
+    for (const nm of new Set(lw.map(w => w.tags.name ?? ''))) {
+      const group = lw.filter(w => (w.tags.name ?? '') === nm), l = labelKm(nm);
+      if (l != null) { nominal += l; nominalLabeled += group.reduce((s, w) => s + lineKm(geom(w)), 0); }
+      else nominal += group.reduce((s, w) => s + lineKm(geom(w)), 0);
+    }
     const r = chain(lw.map(geom), lg.from);
     if (track.length) { const g = hav(track.at(-1), r.track[0]); if (g > 0.02) gaps.push(+(g * 1000).toFixed(0)); }
     legRanges.push([track.length, track.length + r.track.length]);
@@ -151,6 +160,14 @@ for (const cfg of ROUTES) {
   const all = ways.flatMap(geom);
   const lons = all.map(p => p[0]), lats = all.map(p => p[1]);
 
+  // valles (zonas con nombre): nodo de OSM o posición derivada; el radio es solo visual
+  const valleys = (cfg.valleys ?? []).map((v) => {
+    if (!Array.isArray(v)) return { name: v.name, ele: v.ele ?? null, lon: v.lon, lat: v.lat, radiusKm: v.radiusKm ?? 0.8, note: v.note ?? null, source: 'derived' };
+    const [id, o = {}] = v, n = src.nodes.find(p => p.id === id);
+    if (!n) throw new Error(`${cfg.id}: valle ${id} no está en la caché`);
+    return { name: n.tags.name, ele: n.tags.ele ? +n.tags.ele : null, lon: n.lon, lat: n.lat, radiusKm: o.radiusKm ?? 0.8, note: o.note ?? null, source: 'node/' + id };
+  });
+
   // cumbres de referencia (no son paradas de la ruta; sirven para orientarse). Se omiten las que ya son parada.
   const stopIds = new Set(pois.map(p => p.source));
   const landmarks = (cfg.landmarks ?? []).map((l) => {
@@ -162,8 +179,9 @@ for (const cfg of ROUTES) {
   // el terreno que se carga debe incluir las cumbres marcadas inMap
   const mb = [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)];
   for (const l of landmarks.filter(l => l.inMap)) { mb[0] = Math.min(mb[0], l.lon); mb[1] = Math.min(mb[1], l.lat); mb[2] = Math.max(mb[2], l.lon); mb[3] = Math.max(mb[3], l.lat); }
-  const waterSrc = await loadWater(cfg, [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)]);
-  const water = waterSrc.filter(w => w.geometry?.length > 1).map(w => ({
+  const prevWater = prevRoutes.get(cfg.id)?.water;
+  const waterSrc = keepWater && prevWater ? [] : await loadWater(cfg, [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)]);
+  const water = keepWater && prevWater ? prevWater : waterSrc.filter(w => w.geometry?.length > 1).map(w => ({
     type: w.tags.waterway, name: w.tags.name ?? null,
     line: w.geometry.map(p => [+p.lon.toFixed(5), +p.lat.toFixed(5)]),
   }));
@@ -176,7 +194,9 @@ for (const cfg of ROUTES) {
     track: track.map(p => [+p[0].toFixed(5), +p[1].toFixed(5)]),
     trackKm: +cum.at(-1).toFixed(2),
     mapBbox: mb,
-    pois, landmarks, water,
+    pois, landmarks, valleys, water,
+    nominalKm: +nominal.toFixed(1),
+    nominalLabeledShare: +(nominalLabeled / Math.max(1e-9, ways.reduce((s, w) => s + lineKm(geom(w)), 0))).toFixed(2),
     sources: ways.map(w => 'way/' + w.id),
   });
   console.log(`${cfg.id}: ${ways.length} tramos, ${out.at(-1).km} km (recorrido ${cum.at(-1).toFixed(1)} km, sin usar ${unused}, huecos m: [${gaps}]), ${water.length} ríos/arroyos` +

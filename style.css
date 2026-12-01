@@ -187,3 +187,23 @@ body.touring #minimap { top: auto; bottom: 150px; }
   #tour-bar .speed select { font-size: 13px; }
   #tour-banner { max-width: 70%; }
 }
+
+/* ---- ficha de información de un punto / cumbre / valle ---- */
+#info-card { position: relative; flex: 0 1 300px; min-width: 240px; padding: 10px 12px; background: rgba(20,20,20,.9); border: 3px solid #111; }
+#info-card .info-head { display: flex; align-items: center; gap: 8px; padding-right: 32px; }
+#info-ic { font-size: 22px; }
+#info-card h3 { margin: 0; font-size: 15px; }
+#info-sub { margin: 4px 0 2px; font-size: 12px; color: #d6f0b0; }
+#info-note { margin: 2px 0 6px; font-size: 12px; color: #ccc; }
+#info-card .info-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-top: 6px; }
+#info-go { font: bold 12px var(--font); color: #fff; background: #4f7a32; border: 2px solid #2d4a1b; padding: 6px 12px; cursor: pointer; }
+#info-osm { font-size: 11px; color: #bfe3ff; }
+#info-close { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; font-size: 13px; color: #fff; background: #3b3b3b; border: 2px solid #111; cursor: pointer; }
+.poi-label.valley { border-left-color: #def478; background: rgba(28,38,8,.8); }
+.lm.valley { color: #f4ffc0; border-color: #def478; background: rgba(30,42,8,.8); }
+.lm.valley .arr { color: #def478; }
+@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+  #info-card { flex: none; width: 100%; min-width: 0; }
+  #info-go { padding: 10px 16px; font-size: 14px; }
+  #info-close { width: 36px; height: 36px; }
+}

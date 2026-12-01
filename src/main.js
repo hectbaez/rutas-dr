@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { loadTerrain } from './terrain.js';
 import { buildVoxelMesh } from './voxels.js';
 import { buildSmoothMesh } from './smooth.js';
-import { buildMarkers, buildLandmarks, POI_TYPES } from './markers.js';
+import { buildMarkers, buildLandmarks, buildValleys, POI_TYPES } from './markers.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { computeProfile, drawProfile, gradeAt, fmtTime } from './profile.js';
 import { createTour } from './tour.js';
@@ -189,6 +189,57 @@ function drawMinimap() {
   });
 }
 
+// ---------- tocar un punto elevado (parada, cumbre o valle): ver de qué se trata ----------
+const _ndc = new THREE.Vector3(), _wp = new THREE.Vector3();
+/**
+ * Devuelve {info, local} del punto elevado más cercano a la pantalla (cx, cy), o null.
+ * La selección es por cercanía en pantalla (no por rayo) para que se acierte con cualquier zoom y con el dedo.
+ */
+function pickAt(cx, cy) {
+  if (!current?.pickables?.length) return null;
+  const r = renderer.domElement.getBoundingClientRect();
+  const maxPx = COARSE ? 40 : 28;
+  let best = null, bestD = maxPx;
+  for (const m of current.pickables) {
+    m.getWorldPosition(_wp);
+    for (const oy of m.userData.samples ?? [0]) {
+      _ndc.set(_wp.x, _wp.y + oy, _wp.z).project(camera);
+      if (_ndc.z > 1 || _ndc.z < -1) continue; // detrás de la cámara o fuera del alcance
+      const d = Math.hypot(((_ndc.x + 1) / 2) * r.width + r.left - cx, ((1 - _ndc.y) / 2) * r.height + r.top - cy);
+      if (d < bestD) { bestD = d; best = m; }
+    }
+  }
+  if (!best) return null;
+  best.getWorldPosition(_wp);
+  return { info: best.userData.info, local: _wp.clone().sub(current.built.mesh.position) };
+}
+let cardWorld = null;
+function showInfoCard(info, world) {
+  $('info-ic').textContent = info.icon ?? '📍';
+  $('info-name').textContent = info.name;
+  $('info-sub').textContent = [info.typeLabel, info.ele ? info.ele + ' m' : null, info.km != null ? 'km ' + f1(info.km) + ' de la ruta' : null].filter(Boolean).join(' · ');
+  const note = [info.note, info.derived && !/deriv/i.test(info.note ?? '') ? 'Posición derivada de los tramos de OSM (no hay un punto exacto en el mapa).' : null].filter(Boolean).join(' ');
+  $('info-note').textContent = note; $('info-note').hidden = !note;
+  $('info-osm').hidden = !info.url; if (info.url) $('info-osm').href = info.url;
+  cardWorld = world;
+  $('info-card').hidden = false;
+}
+function hideInfoCard() { $('info-card').hidden = true; cardWorld = null; }
+$('info-close').addEventListener('click', hideInfoCard);
+$('info-go').addEventListener('click', () => { if (cardWorld && current) flyTo(cardWorld, current.built.N * 0.18); });
+{ // un toque corto (sin arrastrar) sobre un punto abre la ficha; sobre el vacío la cierra
+  let down = null;
+  renderer.domElement.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    if (!down || tour.active) { down = null; return; }
+    const tap = Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && performance.now() - down.t < 500;
+    down = null;
+    if (!tap) return;
+    const hit = pickAt(e.clientX, e.clientY);
+    if (hit) showInfoCard(hit.info, hit.local.clone().add(current.built.mesh.position)); else hideInfoCard();
+  });
+}
+
 // vuelo suave de la cámara hacia un punto
 let fly = null;
 function flyTo(worldPos, dist) {
@@ -250,11 +301,11 @@ const cursor = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8), new THREE.Me
 let profApi = null, profHover = -1;
 
 const tour = createTour({
-  camera, controls, scene, canvas: renderer.domElement, cursor,
+  camera, controls, scene, canvas: renderer.domElement, cursor, pick: pickAt,
   getCurrent: () => current,
   onCursor: (i) => { if (current?.prof && profApi) profApi = drawProfile(profCanvas, current.prof, i); },
 });
-$('tour-start').addEventListener('click', () => { setDrawer(false); tour.start(); });
+$('tour-start').addEventListener('click', () => { setDrawer(false); hideInfoCard(); tour.start(); });
 
 function setupProfile(prof, built) {
   if (cursor.parent) cursor.parent.remove(cursor);
@@ -329,15 +380,18 @@ function showRoute(route, terrain, { keepCamera = false } = {}) {
   const lmList = [...(route.landmarks ?? []), ...(route.pois ?? []).filter((p) => p.type === 'summit')];
   const lms = buildLandmarks(lmList, terrain.toCell, built.hAt, N);
   built.mesh.add(lms.group);
+  const vl = buildValleys(route.valleys ?? [], terrain.toCell, built.hAt, N, terrain.cellM);
+  built.mesh.add(vl.group);
+  hideInfoCard();
   built.setPathHighlight?.($('hl').checked);
   scene.add(built.mesh);
-  current = { route, terrain, built, markers, landmarks: lms.items };
+  current = { route, terrain, built, markers, landmarks: [...lms.items, ...vl.items], pickables: [...markers.pickables, ...lms.pickables, ...vl.pickables] };
   const prof = (terrain._prof ??= computeProfile(route, terrain));
   current.prof = prof;
   renderPois(markers.items, built.mesh.position, prof);
   setupProfile(prof, built);
   $('minimap').hidden = false;
-  minimap.setup({ terrain, route, markers, landmarks: lms.items });
+  minimap.setup({ terrain, route, markers, landmarks: lms.items, valleys: vl.items });
 
   if (!keepCamera) frameCamera(built);
   scene.fog = new THREE.Fog(HORIZON, N * 1.8, N * 4.5);
@@ -345,8 +399,14 @@ function showRoute(route, terrain, { keepCamera = false } = {}) {
   $('hud-name').textContent = route.name;
   $('appbar-route').textContent = route.name;
   $('hud-stats').textContent =
-    `${f1(prof.total)} km · ↑${Math.round(prof.up)} m ↓${Math.round(prof.down)} m · ~${fmtTime(prof.hours)} (solo ida, Naismith) · ` +
+    `${f1(prof.total)} km en el trazado (${f1(prof.total3d)} km con relieve) · ↑${Math.round(prof.up)} m ↓${Math.round(prof.down)} m · ~${fmtTime(prof.hours)} (solo ida, Naismith) · ` +
     `${DIFF[route.difficulty] ?? 'Sin clasificar'} · celda ≈ ${Math.round(terrain.cellM)} m`;
+  // la distancia real probablemente cae entre el trazado de OSM (que suele cortar curvas) y la suma de las etiquetas de los tramos
+  const nominal = route.nominalKm;
+  $('hud-range').textContent = nominal && nominal > prof.total3d * 1.03
+    ? `Distancia real: probablemente entre ${f1(prof.total3d)} y ${f1(nominal)} km (trazado de OSM ↔ etiquetas de los tramos). Confírmala con un GPS.`
+    : '';
+  $('hud-range').hidden = !$('hud-range').textContent;
   $('hud').hidden = false;
 }
 
@@ -399,7 +459,7 @@ const res = await fetch('data/routes.json');
 const ul = $('routes');
 for (const r of routes) {
   const li = document.createElement('li');
-  li.innerHTML = `<div class="n"></div><div class="m"><span>${(r.trackKm ?? r.km).toFixed(1)} km</span><span class="badge ${r.difficulty ?? ''}">${DIFF[r.difficulty] ?? 'Sin clasificar'}</span></div>`;
+  li.innerHTML = `<div class="n"></div><div class="m"><span title="Trazado de OSM${r.nominalKm ? ' – suma de las etiquetas de los tramos' : ''}">${f1(r.trackKm ?? r.km)}${r.nominalKm && r.nominalKm > (r.trackKm ?? r.km) * 1.05 ? '–' + f1(r.nominalKm) : ''} km</span><span class="badge ${r.difficulty ?? ''}">${DIFF[r.difficulty] ?? 'Sin clasificar'}</span></div>`;
   li.querySelector('.n').textContent = r.name;
   li.addEventListener('click', () => selectRoute(r, li));
   ul.appendChild(li);

@@ -247,14 +247,17 @@ export function buildSmoothMesh(terrain, route, exaggeration = 3, { trees = true
   const trailTex = makeTrailTexture(trackCells, N, trailRes);
   const hl = { value: 0 };
   const detailTex = makeDetailTexture();
+  const zoneTex = makeZoneTexture(route.valleys ?? [], N, cellM, toCell);
   const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, map: trailTex });
   terrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uHL = hl;
     shader.uniforms.uDetail = { value: detailTex };
+    shader.uniforms.uZone = { value: zoneTex };
     shader.uniforms.uTiles = { value: N * 5.0 };
-    shader.fragmentShader = 'uniform float uHL;\nuniform sampler2D uDetail;\nuniform float uTiles;\n' + shader.fragmentShader
+    shader.fragmentShader = 'uniform float uHL;\nuniform sampler2D uDetail;\nuniform sampler2D uZone;\nuniform float uTiles;\n' + shader.fragmentShader
       .replace('#include <map_fragment>', `
         vec4 tr = texture2D( map, vMapUv ); // premultiplicado
+        vec4 zn = texture2D( uZone, vMapUv ); // zonas de valle (premultiplicado)
         vec3 under = diffuseColor.rgb * ( 1.0 - tr.a );
         diffuseColor.rgb = mix( under + tr.rgb, under + vec3( 1.0, 0.48, 0.08 ) * tr.a, uHL );
         // grano fino repetido: da textura al suelo y al sendero de cerca
@@ -263,8 +266,9 @@ export function buildSmoothMesh(terrain, route, exaggeration = 3, { trees = true
       .replace('#include <color_fragment>', `
         #ifdef USE_COLOR
           diffuseColor.rgb *= mix( vColor, vec3( 1.0 ), tr.a );
-        #endif`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3( 1.0, 0.34, 0.0 ) * tr.a * uHL * 0.9;');
+        #endif
+        diffuseColor.rgb += zn.rgb * 0.3;`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3( 1.0, 0.34, 0.0 ) * tr.a * uHL * 0.9 + zn.rgb * 0.35;');
   };
   const terrainMesh = new THREE.Mesh(geo, terrainMat);
   terrainMesh.castShadow = true;
@@ -434,6 +438,24 @@ export function buildSmoothMesh(terrain, route, exaggeration = 3, { trees = true
   const setPathHighlight = (on) => { hl.value = on ? 1 : 0; };
   const tick = (dt) => { flowTex.offset.x -= dt * 0.6; };
   return { mesh: group, N, minLevel: baseY, maxLevel: maxY, minElev: minE, maxElev: maxE, trees: treeCount, rivers: waterCount, hAt, setPathHighlight, tick, poleH: 3 };
+}
+
+/** Textura (premultiplicada) con la zona de cada valle: disco suave y anillo de puntos. */
+function makeZoneTexture(valleys, N, cellM, toCell) {
+  const S = 1024, sc = S / N;
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d');
+  for (const v of valleys) {
+    const [fx, fy] = toCell(v.lon, v.lat), r = ((v.radiusKm * 1000) / cellM) * sc, x = fx * sc, y = fy * sc;
+    const grd = g.createRadialGradient(x, y, r * 0.1, x, y, r);
+    grd.addColorStop(0, 'rgba(222,244,120,0.36)'); grd.addColorStop(0.75, 'rgba(222,244,120,0.22)'); grd.addColorStop(1, 'rgba(222,244,120,0)');
+    g.fillStyle = grd; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(244,255,160,0.9)'; g.lineWidth = Math.max(2, 0.14 * sc); g.setLineDash([0.45 * sc, 0.35 * sc]);
+    g.beginPath(); g.arc(x, y, r * 0.88, 0, Math.PI * 2); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.premultiplyAlpha = true; t.flipY = false; t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 /** Textura transparente (premultiplicada) con el sendero: borde oscuro, camino de tierra y huella central. */

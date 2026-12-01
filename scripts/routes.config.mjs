@@ -19,6 +19,12 @@ const TETERO_WAY = 48537594;
 // Cumbres de referencia (nodos de OSM): Pico Yaque, Loma La Pelona, Loma La Rucilla, Pico del Barraco
 const YAQUE = 6253476521, PELONA = 2644578558, RUCILLA = 2674093794, BARRACO = 6975207550, PICO_DUARTE = 2564237582;
 
+// Valles (zonas con nombre). El radio es una aproximación visual, no un límite oficial.
+const LILIS = [3468418046, { radiusKm: 0.5 }]; // Valle de Lilís (nodo de OSM)
+// Sin nodo en OSM: centrados en el empalme de los tramos de OSM que llevan su nombre.
+const BAO = { name: 'Valle de Bao', lat: 19.0705, lon: -71.0343, radiusKm: 1.0, note: 'Zona aproximada, centrada en el empalme de tramos de OSM' };
+const TETERO = { name: 'Valle del Tetero', lat: 18.9869891, lon: -70.9299751, radiusKm: 1.0, note: 'Zona aproximada, centrada en el extremo del tramo de OSM' };
+
 export const ROUTES = [
   {
     id: 'pico-duarte-la-cienaga',
@@ -27,6 +33,7 @@ export const ROUTES = [
     description: 'La ruta clásica y más corta al techo del Caribe, saliendo de La Ciénaga de Manabao.',
     bbox: [18.95, -71.12, 19.12, -70.80],
     landmarks: [YAQUE, PELONA, RUCILLA],
+    valleys: [LILIS],
     pickWay: (w) => NAMES_1.test(w.tags.name ?? ''),
     pois: [
       [2529526126, 'start', 'Inicio del sendero'],
@@ -48,6 +55,7 @@ export const ROUTES = [
     bbox: [19.0, -71.12, 19.16, -70.97],
     reuse: ['pico-duarte-la-cienaga'], // puntos ya descargados (cumbres de referencia)
     landmarks: [PELONA, RUCILLA, BARRACO],
+    valleys: [BAO, LILIS],
     pickWay: (w) => WAYS_2.has(w.id),
     pois: [
       [4465095352, 'start', 'Inicio del sendero'],
@@ -65,6 +73,7 @@ export const ROUTES = [
     bbox: [19.10, -71.08, 19.24, -70.95],
     reuse: ['pico-duarte-la-cienaga', 'pico-duarte-valle-de-bao'], // tramos y puntos ya descargados
     landmarks: [YAQUE, PELONA, RUCILLA, BARRACO],
+    valleys: [BAO, LILIS],
     pickWay: (w) => WAYS_3_UP.has(w.id) || NAMES_1.test(w.tags.name ?? ''),
     // El recorrido pasa dos veces por Valle de Lilís: sube desde el norte, hace el ramal a la cumbre (ida y vuelta) y baja a Manabao.
     legs: [
@@ -100,6 +109,7 @@ export const ROUTES = [
     waterFromReuseOnly: true,
     // El Pico Duarte queda a ~12 km al noroeste: se amplía el terreno para incluirlo y verlo desde el valle.
     landmarks: [[PICO_DUARTE, { inMap: true }], PELONA, RUCILLA, YAQUE],
+    valleys: [TETERO, LILIS],
     pickWay: (w) => NAMES_4.test(w.tags.name ?? '') || w.id === TETERO_WAY,
     pois: [
       [2529526126, 'start', 'Inicio del sendero'],

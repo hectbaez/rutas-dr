@@ -17,7 +17,7 @@ const lerpAngle = (a, b, t) => {
   return a + d * t;
 };
 
-export function createTour({ camera, controls, scene, canvas, cursor, getCurrent, onCursor }) {
+export function createTour({ camera, controls, scene, canvas, cursor, getCurrent, onCursor, pick }) {
   const st = {
     active: false, playing: false, u: 0, speed: 0.12, // speed en km/s simulados
     curve: null, total: 1, prof: null, cur: null, off: new THREE.Vector3(),
@@ -42,6 +42,12 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     return curve;
   }
 
+  /** aviso con los datos de un punto, cumbre o valle (al tocarlo) */
+  function showInfo(info) {
+    const sub = [info.typeLabel, info.km != null ? `km ${f1(info.km)} de la ruta` : null, info.derived ? 'posición derivada' : null].filter(Boolean).join(' · ');
+    showBanner(`<span class="ic">${info.icon ?? '📍'}</span> <b>${info.name}</b>${info.ele ? ` · ${info.ele} m` : ''}<br><span>${sub}${info.note ? ` · ${info.note}` : ''}</span>`);
+  }
+
   function setPlayIcon() { $('tour-play').textContent = st.playing ? '⏸' : '▶'; }
 
   function showBanner(html) {
@@ -55,10 +61,10 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
   function createLandmarkLabels() {
     st.lms = (st.cur.landmarks ?? []).map((lm) => {
       const el = document.createElement('div');
-      el.className = 'lm';
+      el.className = 'lm ' + (lm.kind === 'valley' ? 'valley' : 'peak');
       el.innerHTML = '<span class="arr">▲</span><span class="t"></span>';
       el.title = 'Clic para mirar hacia aquí';
-      el.addEventListener('click', () => { st.lock = { pos: lm.position.clone(), t: 9 }; });
+      el.addEventListener('click', () => { st.lock = { pos: lm.position.clone(), t: 9 }; showInfo(lm.info ?? lm); });
       $('lm-layer').appendChild(el);
       return { lm, el, t: el.querySelector('.t'), arr: el.querySelector('.arr') };
     });
@@ -104,7 +110,7 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
         if (hAt(camLocal.x + (p.x - camLocal.x) * u, camLocal.z + (p.z - camLocal.z) * u) > camLocal.y + (ty - camLocal.y) * u + 0.05) { occ = true; break; }
       }
       const km = Math.hypot(p.x - camLocal.x, p.z - camLocal.z) * cellM / 1000;
-      L.t.textContent = `${L.lm.name ?? 'Cumbre'}${L.lm.ele ? ` · ${L.lm.ele} m` : ''} · ${f1(km)} km${occ ? ' · tras el relieve' : ''}`;
+      L.t.textContent = `${L.lm.kind === 'valley' ? '🏞️' : '⛰️'} ${L.lm.name ?? 'Cumbre'}${L.lm.ele ? ` · ${L.lm.ele} m` : ''} · ${f1(km)} km${occ ? ' · tras el relieve' : ''}`;
       if (hidden) ang = -Math.PI / 2;
       L.arr.style.display = onScreen && !hidden ? 'none' : '';
       L.arr.style.transform = `rotate(${ang + Math.PI / 2}rad)`;
@@ -207,7 +213,7 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
       st.yawOff += (dyaw - st.yawOff) * (dt ? k : 1);
       st.pitchOff += ((wantPitch - st.pitch) - st.pitchOff) * (dt ? k : 1);
       if (st.lock.t <= 0) st.lock = null;
-    } else if (!st.dragging) { const d = Math.exp(-dt * 0.7); st.yawOff *= d; st.pitchOff *= d; } // la vista vuelve sola al frente
+    } else if (!st.dragging && st.playing) { const d = Math.exp(-dt * 0.7); st.yawOff *= d; st.pitchOff *= d; } // la vista vuelve sola al frente
     const yaw = st.yaw + st.yawOff, pitch = Math.max(-1.2, Math.min(1.2, st.pitch + st.pitchOff));
     if (st.playing) st.phase += dt * 1.9;
     camera.position.copy(pos);
@@ -258,7 +264,7 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     if (e.key === 'Escape') stop();
     else if (e.key === ' ' && e.target === document.body) { e.preventDefault(); $('tour-play').click(); }
   });
-  canvas.addEventListener('pointerdown', (e) => { if (st.active) { st.lock = null; st.dragging = true; st.lx = e.clientX; st.ly = e.clientY; canvas.setPointerCapture(e.pointerId); } });
+  canvas.addEventListener('pointerdown', (e) => { if (st.active) { st.lock = null; st.dragging = true; st.lx = e.clientX; st.ly = e.clientY; st.px = e.clientX; st.py = e.clientY; st.pt = performance.now(); canvas.setPointerCapture(e.pointerId); } });
   canvas.addEventListener('pointermove', (e) => {
     if (!st.active || !st.dragging) return;
     const dx = e.clientX - st.lx, dy = e.clientY - st.ly;
@@ -267,7 +273,14 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     st.pitchOff -= dy * 0.004;
   });
   const endDrag = () => { st.dragging = false; };
-  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointerup', (e) => {
+    // toque corto (sin arrastrar) sobre un punto elevado: mirar hacia él y ver qué es
+    const tap = st.active && st.dragging && Math.hypot(e.clientX - st.px, e.clientY - st.py) < 6 && performance.now() - st.pt < 500;
+    endDrag();
+    if (!tap) return;
+    const hit = pick?.(e.clientX, e.clientY);
+    if (hit) { st.lock = { pos: hit.local.clone(), t: 9 }; showInfo(hit.info); }
+  });
   canvas.addEventListener('pointercancel', endDrag);
 
   return { start, stop, update, seekToCell, get active() { return st.active; } };

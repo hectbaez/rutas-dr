@@ -71,8 +71,10 @@ export function computeProfile(route, terrain) {
   for (let i = 1; i < stops.length; i++) legs.push({ from: stops[i - 1], to: stops[i], ...span(stops[i - 1].km, stops[i].km) });
 
   const eles = sm.map((p) => p.ele);
+  let total3d = 0; // longitud real sobre el terreno (hipotenusa entre muestras)
+  for (let i = 1; i < sm.length; i++) total3d += Math.hypot(sm[i].km - sm[i - 1].km, (sm[i].ele - sm[i - 1].ele) / 1000);
   return {
-    pts: sm, total, minE: Math.min(...eles), maxE: Math.max(...eles),
+    pts: sm, total, total3d, minE: Math.min(...eles), maxE: Math.max(...eles),
     ...span(0, total), legs, stops,
   };
 }

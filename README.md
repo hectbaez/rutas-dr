@@ -6,12 +6,12 @@ sendero completo en primera persona.
 
 Hoy incluye cuatro rutas en la Cordillera Central, todas alrededor del Pico Duarte:
 
-| Ruta | Longitud | Notas |
+| Ruta | Longitud (trazado · etiquetas de OSM) | Notas |
 |---|---|---|
-| Pico Duarte (desde La Ciénaga) | 21,4 km | La ruta clásica desde La Ciénaga de Manabao |
-| Pico Duarte (por Valle de Bao) | 17,7 km | Variante desde La Guácara (lado de Jarabacoa) |
-| Mata Grande → Pico Duarte → Manabao | 55,7 km | Travesía: sube por Loma del Oro y Valle de Bao, baja por la ruta clásica |
-| Manabao → Valle del Tetero | 15,1 km | Ruta clásica hasta El Cruce y desvío al sur; la cumbre se ve desde el valle |
+| Pico Duarte (desde La Ciénaga) | 21,4 · 23,1 km | La ruta clásica desde La Ciénaga de Manabao |
+| Pico Duarte (por Valle de Bao) | 17,7 · 25,8 km | Variante desde La Guácara (lado de Jarabacoa) |
+| Mata Grande → Pico Duarte → Manabao | 55,7 · 68,9 km | Travesía: sube por Loma del Oro y Valle de Bao, baja por la ruta clásica |
+| Manabao → Valle del Tetero | 15,1 · 19,1 km | Ruta clásica hasta El Cruce y desvío al sur; la cumbre se ve desde el valle |
 
 ## Qué puede hacer
 
@@ -22,6 +22,10 @@ Hoy incluye cuatro rutas en la Cordillera Central, todas alrededor del Pico Duar
 - **Perfil de elevación** interactivo, con subida/bajada total y tiempo estimado (regla de Naismith).
 - **Recorrido guiado en primera persona** por la ruta completa: pausa, velocidad, barra de progreso, avisos al pasar
   por cada punto, y mirar alrededor arrastrando.
+- **Puntos, cumbres y valles clicables**: toca o haz clic sobre una parada, una baliza de cumbre o un valle para ver
+  qué es (nombre, tipo, altura, kilómetro de la ruta, nota y enlace a OpenStreetMap) y volar hasta allí.
+- **Valles marcados** (Valle del Tetero, Valle de Bao, Valle de Lilís) con una zona sobre el terreno, etiqueta y marca en el minimapa.
+  La zona es aproximada: OSM no define sus límites.
 - **Cumbres de referencia**: balizas y etiquetas que se ven aunque el relieve o los árboles las tapen
   (clic en una etiqueta para mirar hacia ella).
 - **Minimapa** para navegar; en el recorrido, saltar a otro punto del sendero.
@@ -47,6 +51,7 @@ a internet (también para las elevaciones, que se descargan al elegir una ruta).
 | Acercar / alejar | rueda | pellizco |
 | Mover el mapa | botón derecho + arrastrar, `WASD` o flechas | dos dedos |
 | Ir a un punto | clic en el minimapa | toca el minimapa |
+| Ver qué es un punto | clic sobre él | toque corto sobre él |
 | Recorrido | pausa: `espacio` · salir: `Esc` | botones de la barra |
 
 ## Datos
@@ -67,6 +72,19 @@ node scripts/build-routes.mjs --refresh                     # vuelve a descargar
 Los puntos que no existen como nodo en OpenStreetMap (por ejemplo Valle de Bao, Loma del Oro o Valle del Tetero) se ubican
 en el empalme de los tramos de OSM y están marcados como "derivados" en la configuración. Los **tipos** de punto
 (descanso, acampada, control…) los asigné yo; conviene que alguien que conozca la ruta los confirme.
+
+## Distancias: qué significan los números
+
+Cada ruta muestra un **rango** porque no hay una sola cifra confiable sin un GPS:
+
+- **Trazado**: longitud del recorrido dibujado en OpenStreetMap (en planta; la ficha también da la longitud con relieve). Los trazados de OSM
+  suelen cortar curvas, así que tienden a quedar cortos.
+- **Etiquetas de OSM**: suma de las distancias que llevan en el nombre los tramos (por ejemplo "El Cruce – Valle del Tetero (8 Km)").
+  Son datos de colaboradores, no están verificados, y en algunos tramos difieren mucho del trazado
+  (Alto de la Cotorra → La Laguna: 1,6 km trazados contra 2,8 km etiquetados).
+
+La distancia real probablemente cae entre ambas. El tiempo estimado (regla de Naismith) usa el trazado, por lo que puede
+quedar corto. `scripts/build-routes.mjs` calcula las dos cifras al generar los datos.
 
 ## Limitaciones conocidas
 
