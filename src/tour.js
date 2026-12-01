@@ -175,7 +175,7 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     const x = end.x + tx * over, z = end.z + tz * over;
     return { x, y: over > 0 ? st.cur.built.hAt(x - st.off.x, z - st.off.z) : end.y - EYE, z, over, tx, tz, uh };
   }
-  const MARGIN = 0.2; // margen de seguridad respecto al ancho dibujado del agua (celdas)
+  const MARGIN = 0.45; // margen de seguridad respecto al ancho dibujado del agua (celdas)
   const isWet = (p) => !!st.cur.built.isWater?.(p.x - st.off.x, p.z - st.off.z, MARGIN);
   /** p si está en seco; si no, p apartado del río (perpendicular) hasta la orilla; null si no se logra */
   function dryPoint(p) {
@@ -183,7 +183,7 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     const w = st.cur.built.waterInfo?.(p.x - st.off.x, p.z - st.off.z);
     if (!w) return p;
     const need = w.h + MARGIN - w.d + 0.05; // lo justo para salir del agua
-    if (need > 1.6) return null;            // demasiado lejos del sendero: se busca otro punto
+    if (need > 2.6) return null;            // demasiado lejos del sendero: se busca otro punto
     const x = p.x + w.ux * need, z = p.z + w.uz * need, q = { ...p, x, z, y: st.cur.built.hAt(x - st.off.x, z - st.off.z) };
     return isWet(q) ? null : q;
   }
@@ -192,7 +192,7 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     const c = posAt(uh0, L), d0 = dryPoint(c);
     if (d0) return d0;
     const step = 0.25 / L;
-    for (let k = 1; k <= 30; k++) {
+    for (let k = 1; k <= 160; k++) {
       const f = dryPoint(posAt(uh0 + k * step, L));
       if (f) return f;
       const b = dryPoint(posAt(uh0 - k * step, L));
@@ -211,8 +211,12 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
       st.hikerU += Math.max(-maxStep, Math.min(maxStep, d));
     }
     st.hikerU = Math.max(st.hikerU, st.u + MIN_GAP / L); // nunca dentro de la cámara
-    const base = posAt(st.hikerU, L);
-    st.hikerP = dryPoint(base) ?? base; // siempre en seco (apartado de la orilla si el sendero va por el agua)
+    let base = posAt(st.hikerU, L), dp = dryPoint(base); // en seco (apartado de la orilla si el sendero va por el agua)
+    if (!dp) { // a mitad de un cruce: salta directamente a la orilla seca en vez de caminar sobre el agua
+      st.hikerU = Math.max(want.uh, st.u + MIN_GAP / L);
+      base = posAt(st.hikerU, L); dp = dryPoint(base);
+    }
+    st.hikerP = dp ?? want;
   }
   function updateHiker(dt) {
     const g = st.hiker?.group;
@@ -504,7 +508,8 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
   function debugHiker() {
     if (!st.active || !st.hikerP) return null;
     const nat = posAt(st.u + AHEAD / st.curve.getLength(), st.curve.getLength());
-    return { natural: isWet(nat), final: isWet(st.hikerP) };
+    const L = st.curve.getLength(), w = st.cur.built.waterInfo?.(st.hikerP.x - st.off.x, st.hikerP.z - st.off.z);
+    return { natural: isWet(nat), final: isWet(st.hikerP), u: st.u, uh: st.hikerU, camDist: (st.hikerU - st.u) * L, w, over: st.hikerP.over, L };
   }
   return { start, startAt, stop, update, seekToCell, debugHiker, get active() { return st.active; } };
 }
