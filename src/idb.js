@@ -19,6 +19,18 @@ const wait = (req) => new Promise((resolve, reject) => { req.onsuccess = () => r
 /** copia segura para guardar: sin datos temporales (las claves que empiezan por "_", como el terreno cargado) */
 export const strip = (route) => Object.fromEntries(Object.entries(route).filter(([k]) => !k.startsWith('_')));
 
-export async function getAll() { try { return await wait(tx(await open(), 'readonly').getAll()); } catch { return []; } }
-export async function put(route) { try { await wait(tx(await open(), 'readwrite').put(strip(route))); return true; } catch { return false; } }
+export let lastError = null; // motivo del último fallo, para mostrarlo al usuario
+const fail = (e) => { lastError = e?.message || String(e); console.warn('Mis rutas (IndexedDB):', lastError); };
+
+/** pide al navegador que no borre estos datos al liberar espacio; devuelve true si quedó protegido */
+export async function persist() { try { return (await navigator.storage?.persisted?.()) || (await navigator.storage?.persist?.()) || false; } catch { return false; } }
+
+export async function getAll() { try { return await wait(tx(await open(), 'readonly').getAll()); } catch (e) { fail(e); return null; } }
+export async function put(route) {
+  try {
+    const db = await open(), r = strip(route);
+    await new Promise((resolve, reject) => { const t = db.transaction(STORE, 'readwrite'); t.objectStore(STORE).put(r); t.oncomplete = resolve; t.onerror = t.onabort = () => reject(t.error); }); // espera a que se confirme en disco
+    return true;
+  } catch (e) { fail(e); return false; }
+}
 export async function remove(id) { try { await wait(tx(await open(), 'readwrite').delete(id)); return true; } catch { return false; } }

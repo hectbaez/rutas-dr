@@ -2,7 +2,7 @@
 // Los archivos se leen en el navegador y no se suben a ningún servidor.
 import { parseGpx, buildRoute, quickStats, guessActivity, looksLikeHike } from './gpx.js';
 import { listZip, readEntryText } from './zip.js';
-import { getAll, put, remove } from './idb.js';
+import { getAll, put, remove, persist, lastError } from './idb.js';
 
 const LEGACY_KEY = 'rutasdr.mine.v1'; // versión anterior: localStorage (límite de ~5 MB)
 const $ = (id) => document.getElementById(id);
@@ -10,10 +10,13 @@ const f1 = (n) => n.toFixed(1).replace('.', ',');
 const tick = () => new Promise((r) => setTimeout(r)); // cede el hilo para que la pantalla respire
 
 export async function initMyRoutes({ onSelect }) {
-  let mine = await getAll();
+  const first = await getAll();
+  let mine = first ?? [];
+  const protectedData = await persist();
+  const storageOk = first !== null;
   try { // migrar lo guardado con la versión anterior
     const old = JSON.parse(localStorage.getItem(LEGACY_KEY) ?? 'null');
-    if (Array.isArray(old) && old.length) { for (const r of old) await put(r); mine = await getAll(); }
+    if (Array.isArray(old) && old.length) { for (const r of old) await put(r); mine = (await getAll()) ?? old; }
     localStorage.removeItem(LEGACY_KEY);
   } catch { /* nada que migrar */ }
   const list = $('mine-list');
@@ -47,7 +50,7 @@ export async function initMyRoutes({ onSelect }) {
   /** guarda una ruta nueva (si ya existía, la reemplaza) */
   async function addRoute(route) {
     mine = [route, ...mine.filter((x) => x.id !== route.id)];
-    if (!(await put(route))) status('No se pudo guardar en este navegador: la ruta solo durará esta sesión.');
+    if (!(await put(route))) status(`No se pudo guardar en este navegador (${lastError ?? 'sin detalle'}): la ruta solo durará esta sesión. ¿Estás en una ventana privada?`);
     return route;
   }
   const save = (route) => put(route); // p. ej. al guardar los ríos recién descargados
@@ -168,5 +171,7 @@ export async function initMyRoutes({ onSelect }) {
   addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth = 0; $('drop-overlay').hidden = true; importFiles(e.dataTransfer.files); });
 
   render();
+  if (!storageOk) status(`Este navegador no permite guardar tus rutas (${lastError ?? 'IndexedDB no disponible'}). Se verán solo hasta cerrar la página; prueba fuera de una ventana privada.`);
+  else if (!protectedData && mine.length) console.info('Mis rutas: el navegador no confirmó almacenamiento persistente; podría borrarlo si le falta espacio.');
   return { save, importFiles, get routes() { return mine; } };
 }
