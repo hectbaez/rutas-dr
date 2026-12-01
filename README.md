@@ -102,4 +102,16 @@ data/                     rutas generadas y caché de OpenStreetMap
 
 ## Licencia
 
-Aún sin definir. Los datos de `data/` derivan de OpenStreetMap y están sujetos a la ODbL.
+Este proyecto tiene dos licencias, una por cada tipo de contenido:
+
+| Qué | Dónde | Licencia |
+|---|---|---|
+| **Código** | `src/`, `scripts/`, `index.html`, `style.css` | [MIT](LICENSE): úsalo, modifícalo y distribúyelo libremente, conservando el aviso de autoría |
+| **Datos** (rutas, puntos, ríos) | `data/` | [ODbL 1.0](data/LICENSE.md): atribución a OpenStreetMap y compartir igual las bases de datos derivadas |
+
+- La licencia MIT **no** cubre los datos, y la ODbL no obliga a licenciar el código con ella.
+- Si publicas un mapa hecho con estos datos, muestra la atribución **© colaboradores de OpenStreetMap**
+  (la aplicación ya la muestra en una esquina del mapa).
+- La elevación no está en el repositorio: se descarga de los Terrain Tiles de AWS, que combinan varias fuentes con sus
+  propios avisos de atribución.
+- Esto es orientación general, no asesoría legal.

@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "description": "Visor 3D de rutas de senderismo de República Dominicana",
   "private": true,
+  "license": "MIT",
+  "author": "Hector Baez",
+  "repository": "github:hectbaez/rutas-dr",
   "type": "module",
   "engines": { "node": ">=20.11" },
   "scripts": {

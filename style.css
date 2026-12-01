@@ -70,6 +70,11 @@ button.primary { display: block; width: 100%; margin: 4px 0 8px; padding: 7px 10
 button.primary:hover { background: #5f9040; }
 body.touring #profile { height: 120px; }
 
+/* ---- atribución (siempre visible; sobre el mapa y el recorrido) ---- */
+#attrib { position: absolute; left: 8px; top: 8px; z-index: 6; max-width: min(430px, calc(100% - 220px)); padding: 3px 8px; font-size: 10px; line-height: 1.45; color: #ddd; background: rgba(20,20,20,.62); border: 1px solid rgba(0,0,0,.6); }
+#attrib a { color: #bfe3ff; text-decoration: none; }
+#attrib a:hover { text-decoration: underline; }
+
 /* ---- minimapa ---- */
 #minimap { position: absolute; top: 14px; right: 14px; z-index: 4; width: 190px; background: rgba(20,20,20,.85); border: 3px solid #111; }
 #mm-canvas { display: block; width: 100%; aspect-ratio: 1; cursor: crosshair; touch-action: none; }
@@ -124,6 +129,8 @@ body.touring #minimap { top: auto; bottom: 150px; }
   #pois .ty, #pois .leg { font-size: 12px; }
 
   /* mapa */
+  #attrib { top: calc(var(--bar-h) + var(--safe-t) + 6px); left: calc(6px + var(--safe-l)); max-width: calc(100% - 140px - var(--safe-l) - var(--safe-r)); font-size: 9px; }
+  body.touring #attrib { top: auto; bottom: calc(6px + var(--safe-b)); max-width: calc(100% - 130px); }
   .poi-label { font-size: 11px; padding: 1px 5px; }
   #empty, #loading { font-size: 16px; }
 
