@@ -154,7 +154,7 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
   const AHEAD = 2.6; // celdas por delante de la cámara
   function setupHiker() {
     if (!st.hiker) { st.hiker = createHiker(); st.hiker.group.scale.setScalar(0.5); }
-    st.hikerYaw = null; st.hikerMove = 0; st.hikerPhase = 0;
+    st.hikerYaw = null; st.hikerMove = 0; st.hikerPhase = 0; st.hikerU = null; st.hikerP = null;
     scene.add(st.hiker.group);
     $('tour-hiker').classList.toggle('off', !st.hikerOn);
     $('tour-hiker').setAttribute('aria-pressed', String(st.hikerOn));
@@ -163,30 +163,70 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     $('tour-bar').classList.remove('expanded');
   }
   function removeHiker() { if (st.hiker) scene.remove(st.hiker.group); }
-  const EXTRA = 1.8; // al final, el senderista se detiene tantas celdas más allá del último punto: nunca queda dentro de la cámara
-  /** dónde está el senderista: AHEAD por delante en el sendero; pasado el final, sigue en línea recta hasta EXTRA y se detiene */
-  function hikerTarget() {
-    const L = st.curve.getLength(), uh = st.u + AHEAD / L;
-    if (uh < 1 - 1e-6) { const p = st.curve.getPointAt(uh); return { x: p.x, y: p.y - EYE, z: p.z, over: 0 }; }
+  const EXTRA = 1.8;     // al final, el senderista se detiene tantas celdas más allá del último punto: nunca queda dentro de la cámara
+  const MIN_GAP = 1.2;   // distancia mínima a la cámara (celdas)
+  /** posición del senderista para el parámetro uh de la curva; pasado el final sigue en línea recta hasta EXTRA */
+  function posAt(uh, L) {
+    if (uh < 1 - 1e-6) { const p = st.curve.getPointAt(Math.max(0, uh)); return { x: p.x, y: p.y - EYE, z: p.z, over: 0, uh }; }
     const end = st.curve.getPointAt(1), prev = st.curve.getPointAt(Math.max(0, 1 - 0.6 / L));
     let tx = end.x - prev.x, tz = end.z - prev.z;
     const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
     const over = Math.min(EXTRA, Math.max(0, (uh - 1) * L));
     const x = end.x + tx * over, z = end.z + tz * over;
-    return { x, y: over > 0 ? st.cur.built.hAt(x - st.off.x, z - st.off.z) : end.y - EYE, z, over, tx, tz };
+    return { x, y: over > 0 ? st.cur.built.hAt(x - st.off.x, z - st.off.z) : end.y - EYE, z, over, tx, tz, uh };
+  }
+  const MARGIN = 0.2; // margen de seguridad respecto al ancho dibujado del agua (celdas)
+  const isWet = (p) => !!st.cur.built.isWater?.(p.x - st.off.x, p.z - st.off.z, MARGIN);
+  /** p si está en seco; si no, p apartado del río (perpendicular) hasta la orilla; null si no se logra */
+  function dryPoint(p) {
+    if (!isWet(p)) return p;
+    const w = st.cur.built.waterInfo?.(p.x - st.off.x, p.z - st.off.z);
+    if (!w) return p;
+    const need = w.h + MARGIN - w.d + 0.05; // lo justo para salir del agua
+    if (need > 1.6) return null;            // demasiado lejos del sendero: se busca otro punto
+    const x = p.x + w.ux * need, z = p.z + w.uz * need, q = { ...p, x, z, y: st.cur.built.hAt(x - st.off.x, z - st.off.z) };
+    return isWet(q) ? null : q;
+  }
+  /** busca un punto SECO cerca de uh0: lo aparta del agua o, si es un cruce, prueba hacia delante y luego hacia atrás */
+  function pickDry(uh0, L, camPos) {
+    const c = posAt(uh0, L), d0 = dryPoint(c);
+    if (d0) return d0;
+    const step = 0.25 / L;
+    for (let k = 1; k <= 30; k++) {
+      const f = dryPoint(posAt(uh0 + k * step, L));
+      if (f) return f;
+      const b = dryPoint(posAt(uh0 - k * step, L));
+      if (b && Math.hypot(b.x - camPos.x, b.z - camPos.z) >= MIN_GAP) return b;
+    }
+    return c; // tramo mojado demasiado largo: se deja donde estaba
+  }
+  /** una vez por fotograma: dónde debe estar el senderista (siempre en seco), con un desplazamiento suave */
+  function stepHiker(dt, camPos) {
+    if (!st.hiker || !st.hikerOn || st.free) { st.hikerP = null; return; }
+    const L = st.curve.getLength(), want = pickDry(st.u + AHEAD / L, L, camPos);
+    if (st.hikerU == null || !dt || Math.abs(want.uh - st.hikerU) * L > 20) st.hikerU = want.uh; // al saltar de punto, sin deslizarse
+    else {
+      // más rápido que la cámara, para cruzar un arroyo de un salto en vez de quedarse sobre el agua
+      const rate = (st.speed * 1000) / st.cur.terrain.cellM + 10, maxStep = (rate * dt) / L, d = want.uh - st.hikerU;
+      st.hikerU += Math.max(-maxStep, Math.min(maxStep, d));
+    }
+    st.hikerU = Math.max(st.hikerU, st.u + MIN_GAP / L); // nunca dentro de la cámara
+    const base = posAt(st.hikerU, L);
+    st.hikerP = dryPoint(base) ?? base; // siempre en seco (apartado de la orilla si el sendero va por el agua)
   }
   function updateHiker(dt) {
     const g = st.hiker?.group;
     if (!g) return;
-    g.visible = st.hikerOn && !st.free;
+    const t = st.hikerP;
+    g.visible = st.hikerOn && !st.free && !!t;
     if (!g.visible) return;
-    const L = st.curve.getLength(), t = hikerTarget();
+    const L = st.curve.getLength();
     g.position.set(t.x, t.y, t.z); // la curva va a la altura de los ojos: se baja al suelo
     const capped = t.over >= EXTRA - 1e-6;
     let dx, dz;
     if (t.over > 0) { dx = t.tx; dz = t.tz; }
     else {
-      const uh = st.u + AHEAD / L, q = st.curve.getPointAt(Math.min(1, uh + 0.6 / L)), r = st.curve.getPointAt(Math.max(0, uh - 0.6 / L));
+      const q = st.curve.getPointAt(Math.min(1, t.uh + 0.6 / L)), r = st.curve.getPointAt(Math.max(0, t.uh - 0.6 / L));
       dx = q.x - r.x; dz = q.z - r.z;
     }
     if (capped || dx * dx + dz * dz < 1e-8) { dx = camera.position.x - t.x; dz = camera.position.z - t.z; } // al final te espera mirándote
@@ -350,9 +390,10 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
       pos = st.curve.getPointAt(u);
       dir = st.curve.getPointAt(Math.min(1, u + LOOK / L)).sub(pos);
     }
+    stepHiker(dt, pos); // posición del senderista (siempre en seco) para este fotograma
     let hikerFrame = null;
-    if (!free && st.hiker && st.hikerOn) {
-      const hp = hikerTarget();
+    if (!free && st.hiker && st.hikerOn && st.hikerP) {
+      const hp = st.hikerP;
       const dy = hp.y + 0.28 - pos.y, dh = Math.hypot(hp.x - pos.x, hp.z - pos.z);
       hikerFrame = Math.max(-0.5, Math.min(0.8, Math.atan2(dy, dh) + 0.2)); // ~11° por encima de él: queda abajo, lejos de la barra y los avisos
     }
@@ -457,5 +498,11 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
   });
   canvas.addEventListener('pointercancel', endDrag);
 
-  return { start, startAt, stop, update, seekToCell, get active() { return st.active; } };
+  /** diagnóstico: ¿la posición natural del senderista (sin validar) y la final caen sobre el agua? */
+  function debugHiker() {
+    if (!st.active || !st.hikerP) return null;
+    const nat = posAt(st.u + AHEAD / st.curve.getLength(), st.curve.getLength());
+    return { natural: isWet(nat), final: isWet(st.hikerP) };
+  }
+  return { start, startAt, stop, update, seekToCell, debugHiker, get active() { return st.active; } };
 }

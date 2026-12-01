@@ -360,8 +360,9 @@ export function buildSmoothMesh(terrain, route, exaggeration = 3, { trees = true
     polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
   });
   let waterCount = 0;
+  const waterSegs = []; // ax, ay, bx, by, semianchura: para saber si un punto cae sobre el agua
   for (const w of route.water ?? []) {
-    const half = w.type === 'river' ? 0.9 : 0.45;
+    const half = w.type === 'river' ? 0.6 : 0.3; // exagerado a propósito, pero sin cubrir el sendero que corre por la orilla
     let run = [];
     const flush = () => {
       const g = run.length > 1 && makeRibbon(run, half, 0.12);
@@ -375,6 +376,7 @@ export function buildSmoothMesh(terrain, route, exaggeration = 3, { trees = true
         run.push(c);
         // marcar todas las celdas del tramo (y vecinas si es río) para que no crezca vegetación encima
         const [ax, ay] = prev && inside(prev) ? prev : c;
+        if (prev && inside(prev)) waterSegs.push(ax, ay, c[0], c[1], half);
         const steps = Math.max(1, Math.ceil(Math.hypot(c[0] - ax, c[1] - ay) * 2));
         const rad = w.type === 'river' ? 1 : 0;
         for (let t = 0; t <= steps; t++) {
@@ -388,6 +390,41 @@ export function buildSmoothMesh(terrain, route, exaggeration = 3, { trees = true
     }
     flush();
   }
+
+  // índice espacial de los tramos de agua (casillas de 4 celdas) para consultar rápido
+  const BK = 4, buckets = new Map();
+  for (let s = 0; s < waterSegs.length; s += 5) {
+    const ax = waterSegs[s], ay = waterSegs[s + 1], bx = waterSegs[s + 2], by = waterSegs[s + 3], m = waterSegs[s + 4] + 0.5;
+    for (let gx = Math.floor((Math.min(ax, bx) - m) / BK); gx <= Math.floor((Math.max(ax, bx) + m) / BK); gx++) {
+      for (let gy = Math.floor((Math.min(ay, by) - m) / BK); gy <= Math.floor((Math.max(ay, by) + m) / BK); gy++) {
+        const k = gx * 4096 + gy;
+        if (!buckets.has(k)) buckets.set(k, []);
+        buckets.get(k).push(s);
+      }
+    }
+  }
+  /**
+   * Agua más cercana a (fx, fy) —en celdas—: { d: distancia al eje, h: semianchura dibujada, ux, uz: dirección unitaria
+   * para alejarse del río }, o null si no hay agua cerca.
+   */
+  const waterInfo = (fx, fy) => {
+    const list = buckets.get(Math.floor(fx / BK) * 4096 + Math.floor(fy / BK));
+    if (!list) return null;
+    let best = null;
+    for (const s of list) {
+      const ax = waterSegs[s], ay = waterSegs[s + 1], bx = waterSegs[s + 2], by = waterSegs[s + 3];
+      const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+      const t = len2 ? Math.max(0, Math.min(1, ((fx - ax) * dx + (fy - ay) * dy) / len2)) : 0;
+      const px = fx - (ax + dx * t), pz = fy - (ay + dy * t), d = Math.hypot(px, pz);
+      if (!best || d - waterSegs[s + 4] < best.d - best.h) {
+        const nl = Math.hypot(dx, dy) || 1;
+        best = { d, h: waterSegs[s + 4], ux: d > 1e-4 ? px / d : -dy / nl, uz: d > 1e-4 ? pz / d : dx / nl };
+      }
+    }
+    return best;
+  };
+  /** true si (fx, fy) queda sobre un río o arroyo (ancho dibujado + un margen para los pies) */
+  const isWater = (fx, fy, margin = 0.2) => { const w = waterInfo(fx, fy); return !!w && w.d < w.h + margin; };
 
   // ---- vegetación ----
   let treeCount = 0;
@@ -451,7 +488,7 @@ export function buildSmoothMesh(terrain, route, exaggeration = 3, { trees = true
   // resaltar / volver al aspecto natural del sendero
   const setPathHighlight = (on) => { hl.value = on ? 1 : 0; };
   const tick = (dt) => { flowTex.offset.x -= dt * 0.6; };
-  return { mesh: group, N, minLevel: baseY, maxLevel: maxY, minElev: minE, maxElev: maxE, trees: treeCount, rivers: waterCount, hAt, setPathHighlight, tick, poleH: 3 };
+  return { mesh: group, N, minLevel: baseY, maxLevel: maxY, minElev: minE, maxElev: maxE, trees: treeCount, rivers: waterCount, hAt, isWater, waterInfo, setPathHighlight, tick, poleH: 3 };
 }
 
 /** Textura transparente (premultiplicada) con el sendero: borde oscuro, camino de tierra y huella central. */

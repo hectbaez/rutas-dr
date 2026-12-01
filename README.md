@@ -29,7 +29,8 @@ Hoy incluye cuatro rutas en la Cordillera Central, todas alrededor del Pico Duar
   mirada libre y un poco hacia arriba. Si queda fuera del sendero (por ejemplo un valle lejano), te deja de pie en ese lugar de
   cara al camino y puedes caminar con `WASD`; ▶ te devuelve al sendero.
 - **Senderista guía animado**: durante el recorrido camina por delante de ti por el sendero (y descansa cuando te detienes).
-  El botón 🚶 de la barra del recorrido lo muestra u oculta.
+  El botón 🚶 de la barra del recorrido lo muestra u oculta. Nunca camina ni se queda sobre un río o arroyo: si el sendero va por el agua, se aparta a la orilla,
+  y si el sendero cruza un cauce, lo salta hasta el punto seco más cercano.
 - **Poca información en pantalla durante el recorrido**: la cámara encuadra al senderista en el tercio inferior (sin taparlo con los
   avisos); las referencias de cumbres y valles se pueden apagar con 🏔️ (apagadas por defecto en el móvil; con ellas encendidas salen
   como máximo 3, o 2 en el móvil, y nunca encima del senderista); en el móvil la barra es de una sola fila (⋯ muestra velocidad y
