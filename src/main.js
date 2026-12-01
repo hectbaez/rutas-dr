@@ -8,6 +8,8 @@ import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { computeProfile, drawProfile, gradeAt, fmtTime } from './profile.js';
 import { createTour } from './tour.js';
 import { createMinimap } from './minimap.js';
+import { initMyRoutes } from './myroutes.js';
+import { fetchRivers } from './gpx.js';
 
 const $ = (id) => document.getElementById(id);
 const DIFF = {
@@ -406,20 +408,32 @@ function showRoute(route, terrain, { keepCamera = false } = {}) {
   $('hud-range').textContent = nominal && nominal > prof.total3d * 1.03
     ? `Distancia real: probablemente entre ${f1(prof.total3d)} y ${f1(nominal)} km (trazado de OSM ↔ etiquetas de los tramos). Confírmala con un GPS.`
     : '';
+  if (route.stats) { // ruta propia: lo medido por tu dispositivo
+    const s = route.stats, hm = (sec) => fmtTime(sec / 3600);
+    $('hud-stats').textContent = `${f1(prof.total)} km · ↑${Math.round(prof.up)} m ↓${Math.round(prof.down)} m${route.trackEle ? ' (altura de tu reloj)' : ''} · celda ≈ ${Math.round(terrain.cellM)} m`;
+    $('hud-range').textContent = 'Tu registro: ' + f1(s.km) + ' km'
+      + (s.durationS ? ` · ${hm(s.durationS)} en total` + (s.movingS ? ` (${hm(s.movingS)} en movimiento, ${f1(s.km / (s.movingS / 3600))} km/h)` : '') : '')
+      + (s.gain != null ? ` · ↑${s.gain} m ↓${s.loss} m` : '') + '.';
+  }
   $('hud-range').hidden = !$('hud-range').textContent;
   $('hud').hidden = false;
 }
 
 async function selectRoute(route, li) {
   const token = ++loadToken;
-  document.querySelectorAll('#routes li.active').forEach((e) => e.classList.remove('active'));
+  document.querySelectorAll('#routes li.active, #mine-list li.active').forEach((e) => e.classList.remove('active'));
   li.classList.add('active');
   $('empty').hidden = true;
   $('loading').hidden = false;
   try {
     if (MQ.matches) { setDrawer(false); setSheet(false); }
     const cells = Q().cells, terrains = (route._terrains ??= {});
-    const terrain = terrains[cells] ?? (terrains[cells] = await loadTerrain(route.mapBbox ?? route.bbox, cells));
+    const wantRivers = route.userRoute && route.water == null; // rutas propias: ríos de OSM, mejor esfuerzo, la primera vez
+    const [terrain, rivers] = await Promise.all([
+      terrains[cells] ?? loadTerrain(route.mapBbox ?? route.bbox, cells).then((t) => (terrains[cells] = t)),
+      wantRivers ? fetchRivers(route.bbox) : null,
+    ]);
+    if (wantRivers) { route.water = rivers; myRoutes?.persist(); }
     if (token !== loadToken) return; // se eligió otra ruta mientras cargaba
     showRoute(route, terrain);
   } catch (err) {
@@ -464,4 +478,5 @@ for (const r of routes) {
   li.addEventListener('click', () => selectRoute(r, li));
   ul.appendChild(li);
 }
+const myRoutes = initMyRoutes({ onSelect: (r, li) => selectRoute(r, li) });
 if (MQ.matches) setDrawer(true); // en móvil se empieza eligiendo ruta

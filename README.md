@@ -24,8 +24,9 @@ Hoy incluye cuatro rutas en la Cordillera Central, todas alrededor del Pico Duar
   por cada punto, y mirar alrededor arrastrando.
 - **Puntos, cumbres y valles clicables**: toca o haz clic sobre una parada, una baliza de cumbre o un valle para ver
   qué es (nombre, tipo, altura, kilómetro de la ruta, nota y enlace a OpenStreetMap) y volar hasta allí.
-- **Valles marcados** (Valle del Tetero, Valle de Bao, Valle de Lilís) con una zona sobre el terreno, etiqueta y marca en el minimapa.
-  La zona es aproximada: OSM no define sus límites.
+- **Valles como claros reales** (Valle del Tetero, Valle de Bao, Valle de Lilís): en el terreno se ve un claro de pradera sin árboles, con
+  etiqueta y marca en el minimapa. El tamaño del claro es aproximado: OSM no define los límites de un valle.
+- **Tus propias rutas**: carga tus recorridos del Apple Watch (u otros GPX) y recórrelos en 3D, ver abajo.
 - **Cumbres de referencia**: balizas y etiquetas que se ven aunque el relieve o los árboles las tapen
   (clic en una etiqueta para mirar hacia ella).
 - **Minimapa** para navegar; en el recorrido, saltar a otro punto del sendero.
@@ -53,6 +54,30 @@ a internet (también para las elevaciones, que se descargan al elegir una ruta).
 | Ir a un punto | clic en el minimapa | toca el minimapa |
 | Ver qué es un punto | clic sobre él | toque corto sobre él |
 | Recorrido | pausa: `espacio` · salir: `Esc` | botones de la barra |
+
+## Cargar tus propias rutas (Apple Watch y GPX)
+
+En la barra lateral, sección **Mis rutas**, toca **Cargar mis rutas** (o arrastra el archivo a la página). Sirve:
+
+- el **ZIP de Apple Salud**: iPhone → Salud → tu foto → *Exportar todos los datos de salud* → `export.zip`. Las rutas de tus
+  entrenamientos están en `workout-routes/` (un GPX por entrenamiento). La app lee solo el índice del ZIP y extrae las rutas que
+  marques, así que no importa que el ZIP pese cientos de MB;
+- un **.gpx** suelto: Strava, Wikiloc, Komoot, HealthFit o RunGap exportan entrenamientos como GPX.
+
+Qué hace con cada ruta:
+
+- Dibuja el terreno de esa zona y tu recorrido encima, con el recorrido guiado en primera persona y el minimapa.
+- Usa **la altura medida por tu reloj** para el perfil y el desnivel, y muestra tu registro: distancia, tiempo total y en movimiento,
+  velocidad media.
+- Detecta **paradas largas** (4 min o más) con las horas del registro y las marca como puntos de descanso, y marca el punto más alto.
+- Busca los ríos cercanos en OpenStreetMap (si el servicio no responde, la ruta se carga sin ríos).
+
+Privacidad: los archivos se procesan en tu navegador y **no se suben a ningún servidor**. Las rutas se guardan solo en el navegador
+(`localStorage`, unas 20 caminatas de ~15 km caben en el límite típico de 5 MB) y se borran con el botón 🗑. El `.gitignore` excluye
+`*.gpx`, `export.zip` y `apple_health_export/`: **no subas tu ubicación al repositorio, que es público**.
+
+Limitaciones: el export de Apple no distingue senderismo de otros entrenamientos (las rutas aparecen por fecha); los archivos GPX
+sin hora no permiten calcular tiempos ni paradas; y no se guarda el ZIP, solo las rutas que elijas.
 
 ## Datos
 
@@ -108,6 +133,9 @@ src/markers.js            puntos de la ruta y balizas de cumbres
 src/profile.js            perfil de elevación y tiempos
 src/tour.js               recorrido guiado en primera persona
 src/minimap.js            minimapa
+src/gpx.js                lectura de GPX (Apple Watch y otros), estadísticas y paradas
+src/zip.js                lector de ZIP para el export de Apple Salud
+src/myroutes.js           sección "Mis rutas": cargar, guardar y borrar
 scripts/                  servidor local y generación de datos
 data/                     rutas generadas y caché de OpenStreetMap
 ```

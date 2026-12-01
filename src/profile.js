@@ -43,9 +43,21 @@ export function computeProfile(route, terrain) {
   }
   raw.push({ km: acc, ll: track.at(-1) });
 
+  // rutas propias: altura medida por el dispositivo (altímetro), interpolada a lo largo del recorrido
+  let eleAt = null;
+  if (route.trackEle?.length === track.length) {
+    const cumT = [0];
+    for (let i = 1; i < track.length; i++) cumT.push(cumT[i - 1] + hav(track[i - 1], track[i]));
+    let k = 0;
+    eleAt = (km) => {
+      while (k < cumT.length - 2 && cumT[k + 1] < km) k++;
+      const a = cumT[k], b = cumT[k + 1], t = b > a ? Math.min(1, Math.max(0, (km - a) / (b - a))) : 0;
+      return route.trackEle[k] + (route.trackEle[k + 1] - route.trackEle[k]) * t;
+    };
+  }
   const pts = raw.map((p) => {
     const [fx, fy] = terrain.toCell(...p.ll);
-    return { km: p.km, fx, fy, ele: elevAt(terrain, fx, fy) };
+    return { km: p.km, fx, fy, ele: eleAt ? eleAt(p.km) : elevAt(terrain, fx, fy) };
   });
   // suavizar (ventana de ±3 muestras ≈ ±150 m) para quitar ruido del DEM
   const sm = pts.map((p, i) => {

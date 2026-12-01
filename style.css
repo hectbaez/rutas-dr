@@ -207,3 +207,46 @@ body.touring #minimap { top: auto; bottom: 150px; }
   #info-go { padding: 10px 16px; font-size: 14px; }
   #info-close { width: 36px; height: 36px; }
 }
+
+/* ---- Mis rutas (GPX) ---- */
+#mine { margin-top: 10px; padding-top: 8px; border-top: 1px solid #444; flex: none; }
+#mine h3 { margin: 0 0 6px; font-size: 13px; color: #ccc; }
+#mine .hint { margin: 4px 0; font-size: 11px; color: #9fb8a0; }
+#mine-list { list-style: none; margin: 0 0 6px; padding: 0; max-height: 28vh; overflow-y: auto; }
+#mine-list li { padding: 8px 10px; margin-bottom: 6px; background: #3b3b3b; border: 3px solid #1c1c1c; border-bottom-color: #555; border-right-color: #555; cursor: pointer; }
+#mine-list li:hover { background: #4a4a4a; }
+#mine-list li.active { background: #4f7a32; border-color: #2d4a1b; }
+#mine-list .n { font-size: 13px; font-weight: bold; }
+#mine-list .m { font-size: 12px; color: #ccc; margin-top: 3px; display: flex; gap: 8px; align-items: center; }
+.badge.mine { background: #6fb7e8; }
+#mine-list .del { margin-left: auto; font-size: 13px; background: transparent; border: 0; color: #ddd; cursor: pointer; padding: 2px 6px; }
+#mine-list .del:hover { color: #ff8a7a; }
+button.primary.small { font-size: 12px; padding: 7px 8px; }
+#gpx-help { font-size: 11px; color: #bbb; margin-top: 4px; }
+#gpx-help summary { cursor: pointer; color: #bfe3ff; }
+#gpx-help ol { padding-left: 18px; margin: 6px 0; } #gpx-help li { margin-bottom: 4px; }
+#gpx-help p { margin: 4px 0; }
+#gpx-help code { background: #1f1f1f; padding: 0 3px; }
+#drop-overlay { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; font-size: 22px; text-align: center; color: #fff; background: rgba(30,60,20,.82); border: 6px dashed #9fe070; pointer-events: none; }
+.modal { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 14px; background: rgba(0,0,0,.6); }
+.modal-card { width: min(520px, 100%); max-height: 86dvh; display: flex; flex-direction: column; padding: 14px; background: #2b2b2b; border: 3px solid #111; }
+.modal-card h3 { margin: 0 0 6px; font-size: 16px; }
+.modal-card p { margin: 0 0 8px; font-size: 12px; color: #ccc; }
+.modal-tools { display: flex; gap: 8px; margin-bottom: 8px; }
+.modal-tools button, .modal-actions button:not(.primary) { font: bold 12px var(--font); color: #fff; background: #3b3b3b; border: 2px solid #111; padding: 6px 12px; cursor: pointer; }
+#zip-list { list-style: none; margin: 0 0 10px; padding: 0; overflow-y: auto; flex: 1; min-height: 80px; border: 1px solid #444; }
+#zip-list li { border-bottom: 1px solid #3a3a3a; }
+#zip-list label { display: flex; align-items: center; gap: 10px; padding: 9px 10px; cursor: pointer; font-size: 13px; }
+#zip-list label:hover { background: #383838; }
+#zip-list input { width: 18px; height: 18px; }
+#zip-list .nm { flex: 1; } #zip-list .sz { font-size: 11px; color: #999; }
+.modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+.modal-actions .primary { width: auto; margin: 0; padding: 8px 18px; }
+.modal-actions .primary:disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 820px), (max-height: 520px) and (pointer: coarse) {
+  #mine-list { max-height: none; overflow: visible; }
+  #mine-list li { padding: 12px; }
+  #gpx-help { font-size: 12px; }
+  .modal-card { max-height: 90dvh; }
+  #zip-list label { padding: 12px 10px; }
+}

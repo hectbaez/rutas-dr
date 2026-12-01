@@ -7,3 +7,7 @@ Thumbs.db
 # archivos temporales de scripts
 scripts/_*
 data/cache/_*
+# rutas personales y exportaciones de salud: contienen tu ubicación, no deben subirse
+*.gpx
+export.zip
+apple_health_export/

@@ -32,6 +32,24 @@
       <h3>Puntos de la ruta</h3>
       <ol id="pois"></ol>
     </div>
+    <section id="mine">
+      <h3>Mis rutas</h3>
+      <p id="mine-empty" class="hint">Aún no has cargado ninguna.</p>
+      <ul id="mine-list"></ul>
+      <button id="gpx-btn" class="primary small">⌚ Cargar mis rutas (GPX o ZIP de Apple Salud)</button>
+      <p id="mine-status" class="hint" hidden></p>
+      <details id="gpx-help">
+        <summary>¿Cómo saco mis rutas del Apple Watch?</summary>
+        <ol>
+          <li>En el iPhone abre <b>Salud</b> → toca tu foto o iniciales → <b>Exportar todos los datos de salud</b>. Tarda unos minutos y genera <code>export.zip</code>.</li>
+          <li>Guárdalo en <b>Archivos</b> (o pásalo a tu computadora con AirDrop).</li>
+          <li>Aquí toca <b>Cargar mis rutas</b>, elige <code>export.zip</code> y marca las caminatas que quieras. Las rutas están en la carpeta <code>workout-routes</code>, ordenadas por fecha.</li>
+        </ol>
+        <p>También sirve un <b>.gpx</b> suelto (Strava, Wikiloc, Komoot, HealthFit o RunGap lo exportan) y puedes arrastrarlo a esta página.</p>
+        <p>El ZIP puede pesar cientos de MB: solo se lee lo necesario. Tus archivos <b>no se suben</b> a ningún servidor y las rutas se guardan solo en este navegador.</p>
+      </details>
+      <input id="gpx-file" type="file" multiple accept=".gpx,.zip,application/gpx+xml,application/zip,application/x-zip-compressed" hidden />
+    </section>
     <p class="attr">Rutas © colaboradores de OpenStreetMap (ODbL). Elevación: AWS Terrain Tiles (SRTM/Copernicus y otros).</p>
   </aside>
 
@@ -111,6 +129,16 @@
     <div id="empty">Elige una ruta de la lista para cargar su mapa</div>
     <div id="loading" hidden>Cargando terreno…</div>
   </main>
+  <div id="drop-overlay" hidden>Suelta aquí tu archivo GPX o ZIP</div>
+  <div id="zip-dialog" class="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="zip-title">
+      <h3 id="zip-title">Elige las rutas que quieres cargar</h3>
+      <p id="zip-count"></p>
+      <div class="modal-tools"><button id="zip-all">Todas</button><button id="zip-none">Ninguna</button></div>
+      <ul id="zip-list"></ul>
+      <div class="modal-actions"><button id="zip-ok" class="primary">Importar</button><button id="zip-cancel">Cancelar</button></div>
+    </div>
+  </div>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>
