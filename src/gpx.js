@@ -24,6 +24,37 @@ export function parseGpx(text) {
   return { name, pts };
 }
 
+/**
+ * Lectura rápida (sin DOMParser) para mostrar datos de cada archivo en el selector: fecha, distancia, desnivel,
+ * velocidad y si empieza dentro de República Dominicana. Pensada para archivos de varios MB.
+ */
+export function quickStats(text) {
+  const pts = [];
+  const re = new RegExp('<trkpt([^>]*)>([^]*?)</trkpt>', 'g');
+  let m;
+  while ((m = re.exec(text))) {
+    const lat = parseFloat(/lat="(-?[\d.]+)"/.exec(m[1])?.[1]), lon = parseFloat(/lon="(-?[\d.]+)"/.exec(m[1])?.[1]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    const ele = parseFloat(/<ele>([^<]*)</.exec(m[2])?.[1]), t = Date.parse(/<time>([^<]*)</.exec(m[2])?.[1] ?? '');
+    // (arriba: elevación y hora del punto, si existen)
+    pts.push({ lat, lon, ele: Number.isFinite(ele) ? ele : null, t: Number.isFinite(t) ? t : null });
+  }
+  if (pts.length < 2) return null;
+  const s = analyze(pts), hours = (s.movingS ?? s.durationS ?? 0) / 3600;
+  const inDR = pts[0].lat > 17.3 && pts[0].lat < 20.1 && pts[0].lon > -72.1 && pts[0].lon < -68.2;
+  return { start: s.start, km: s.km, gain: s.gain, durationS: s.durationS, movingS: s.movingS, kmh: hours > 0 ? s.km / hours : null, inDR, points: pts.length };
+}
+
+/** Actividad probable según la velocidad media en movimiento (Apple no indica el tipo en el GPX). */
+export function guessActivity(st) {
+  if (st.kmh == null) return { icon: '❔', label: 'sin hora' };
+  if (st.kmh <= 6.5) return { icon: '🥾', label: 'a pie' };
+  if (st.kmh <= 14) return { icon: '🏃', label: 'carrera' };
+  return { icon: '🚴', label: 'bici o vehículo' };
+}
+/** ¿parece una caminata de senderismo? (a pie, ≥ 3 km y con desnivel) */
+export const looksLikeHike = (st) => !!st && st.kmh != null && st.kmh <= 6.5 && st.km >= 3 && (st.gain ?? 0) >= 150;
+
 /** Distancia, tiempos y desnivel medidos por el dispositivo. */
 export function analyze(pts) {
   let km = 0, moving = 0;
@@ -134,7 +165,7 @@ export function buildRoute({ name, pts }, fileName = '') {
     bbox, mapBbox: bbox,
     segments: [track], track, trackEle,
     pois, landmarks: [], valleys: [], water: [],
-    stats: { km: +stats.km.toFixed(2), durationS: stats.durationS, movingS: stats.movingS, gain: stats.gain != null ? Math.round(stats.gain) : null, loss: stats.loss != null ? Math.round(stats.loss) : null, maxEle: stats.maxEle != null ? Math.round(stats.maxEle) : null, minEle: stats.minEle != null ? Math.round(stats.minEle) : null, points: pts.length },
+    stats: { start: stats.start, km: +stats.km.toFixed(2), durationS: stats.durationS, movingS: stats.movingS, gain: stats.gain != null ? Math.round(stats.gain) : null, loss: stats.loss != null ? Math.round(stats.loss) : null, maxEle: stats.maxEle != null ? Math.round(stats.maxEle) : null, minEle: stats.minEle != null ? Math.round(stats.minEle) : null, points: pts.length },
     importedAt: Date.now(),
   };
 }

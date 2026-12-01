@@ -33,7 +33,7 @@
       <ol id="pois"></ol>
     </div>
     <section id="mine">
-      <h3>Mis rutas</h3>
+      <h3>Mis rutas <span id="mine-count"></span></h3>
       <p id="mine-empty" class="hint">Aún no has cargado ninguna.</p>
       <ul id="mine-list"></ul>
       <button id="gpx-btn" class="primary small">⌚ Cargar mis rutas (GPX o ZIP de Apple Salud)</button>
@@ -137,7 +137,7 @@
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="zip-title">
       <h3 id="zip-title">Elige las rutas que quieres cargar</h3>
       <p id="zip-count"></p>
-      <div class="modal-tools"><button id="zip-all">Todas</button><button id="zip-none">Ninguna</button></div>
+      <div class="modal-tools"><button id="zip-hike" title="Caminatas a pie de 3 km o más con desnivel (≥ 150 m)">🥾 Senderismo probable</button><button id="zip-all">Todas</button><button id="zip-none">Ninguna</button></div>
       <ul id="zip-list"></ul>
       <div class="modal-actions"><button id="zip-ok" class="primary">Importar</button><button id="zip-cancel">Cancelar</button></div>
     </div>

@@ -441,7 +441,7 @@ async function selectRoute(route, li) {
       terrains[cells] ?? loadTerrain(route.mapBbox ?? route.bbox, cells).then((t) => (terrains[cells] = t)),
       wantRivers ? fetchRivers(route.bbox) : null,
     ]);
-    if (wantRivers) { route.water = rivers; myRoutes?.persist(); }
+    if (wantRivers) { route.water = rivers; myRoutes?.save(route); }
     if (token !== loadToken) return; // se eligió otra ruta mientras cargaba
     showRoute(route, terrain);
   } catch (err) {
@@ -486,5 +486,5 @@ for (const r of routes) {
   li.addEventListener('click', () => selectRoute(r, li));
   ul.appendChild(li);
 }
-const myRoutes = initMyRoutes({ onSelect: (r, li) => selectRoute(r, li) });
+const myRoutes = await initMyRoutes({ onSelect: (r, li) => selectRoute(r, li) });
 if (MQ.matches) setDrawer(true); // en móvil se empieza eligiendo ruta

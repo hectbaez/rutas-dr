@@ -83,12 +83,19 @@ Qué hace con cada ruta:
 - Detecta **paradas largas** (4 min o más) con las horas del registro y las marca como puntos de descanso, y marca el punto más alto.
 - Busca los ríos cercanos en OpenStreetMap (si el servicio no responde, la ruta se carga sin ríos).
 
-Privacidad: los archivos se procesan en tu navegador y **no se suben a ningún servidor**. Las rutas se guardan solo en el navegador
-(`localStorage`, unas 20 caminatas de ~15 km caben en el límite típico de 5 MB) y se borran con el botón 🗑. El `.gitignore` excluye
-`*.gpx`, `export.zip` y `apple_health_export/`: **no subas tu ubicación al repositorio, que es público**.
+Con varios archivos (o un ZIP) aparece un **selector** que analiza cada ruta y muestra fecha, distancia, desnivel y velocidad media,
+con un icono de actividad (🥾 a pie, 🏃 carrera, 🚴 bici). El botón **🥾 Senderismo probable** marca solo las caminatas de 3 km o más,
+con 150 m o más de desnivel y a 6,5 km/h o menos. Con 112 rutas de Apple Watch el análisis tarda unos 15 s y puedes importar sin
+esperar a que termine.
 
-Limitaciones: el export de Apple no distingue senderismo de otros entrenamientos (las rutas aparecen por fecha); los archivos GPX
-sin hora no permiten calcular tiempos ni paradas; y no se guarda el ZIP, solo las rutas que elijas.
+Privacidad: los archivos se procesan en tu navegador y **no se suben a ningún servidor**. Las rutas se guardan solo en el navegador
+(IndexedDB, sin el límite de ~5 MB de `localStorage`; 30 caminatas ocupan menos de 1 MB) y se borran con el botón 🗑. Hay que
+importarlas en cada navegador o dispositivo. El `.gitignore` excluye `*.gpx`, `export.zip` y `apple_health_export/`: **no subas tu
+ubicación al repositorio, que es público**.
+
+Limitaciones: el nombre de archivo de Apple lleva la hora de *fin* del entrenamiento, así que la app titula cada ruta con la hora del
+primer punto; el icono y el filtro de actividad son una estimación por velocidad; los archivos GPX sin hora no permiten calcular
+tiempos ni paradas; y no se guarda el ZIP, solo las rutas que elijas.
 
 ## Datos
 
@@ -147,7 +154,8 @@ src/hiker.js              senderista animado que guía por el sendero
 src/minimap.js            minimapa
 src/gpx.js                lectura de GPX (Apple Watch y otros), estadísticas y paradas
 src/zip.js                lector de ZIP para el export de Apple Salud
-src/myroutes.js           sección "Mis rutas": cargar, guardar y borrar
+src/myroutes.js           sección "Mis rutas": selector con datos, filtro de senderismo, cargar y borrar
+src/idb.js                almacenamiento de Mis rutas en IndexedDB
 scripts/                  servidor local y generación de datos
 data/                     rutas generadas y caché de OpenStreetMap
 ```

@@ -290,3 +290,12 @@ button.primary.small { font-size: 12px; padding: 7px 8px; }
   #tour-bar.expanded .speed { order: 0; flex: 0 0 auto; display: inline-flex; }
   #tour-bar.expanded #tour-seek { order: 0; flex: 1 1 120px; }
 }
+
+/* ---- selector de rutas con datos ---- */
+#zip-list .meta { font-size: 11px; color: #9a9a9a; white-space: nowrap; }
+#zip-list li.hike { border-left: 4px solid #7fd05a; }
+#zip-list li.hike .meta { color: #c4e8a9; }
+#zip-list label { flex-wrap: wrap; row-gap: 2px; }
+#zip-list .nm { min-width: 150px; }
+.modal-tools { flex-wrap: wrap; }
+#mine-count { color: #8fc45a; font-weight: normal; }
