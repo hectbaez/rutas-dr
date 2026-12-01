@@ -19,6 +19,14 @@ export async function initMyRoutes({ onSelect }) {
     if (Array.isArray(old) && old.length) { for (const r of old) await put(r); mine = (await getAll()) ?? old; }
     localStorage.removeItem(LEGACY_KEY);
   } catch { /* nada que migrar */ }
+  // rutas publicadas con la página (data/mine.json): las ven todos los dispositivos; las cargadas en este navegador tienen prioridad
+  try {
+    const res = await fetch('data/mine.json');
+    if (res.ok) {
+      const have = new Set(mine.map((r) => r.id));
+      for (const r of await res.json()) if (!have.has(r.id)) mine.push({ ...r, shared: true });
+    }
+  } catch { /* sin rutas publicadas */ }
   const list = $('mine-list');
 
   const status = (msg) => { $('mine-status').textContent = msg; $('mine-status').hidden = !msg; };
@@ -35,7 +43,8 @@ export async function initMyRoutes({ onSelect }) {
       li.querySelector('.n').textContent = r.name;
       li.querySelector('.m span').textContent = `${f1(r.stats?.km ?? r.km)} km` + (r.stats?.gain != null ? ` · ↑${r.stats.gain} m` : '');
       li.addEventListener('click', () => onSelect(r, li));
-      li.querySelector('.del').addEventListener('click', async (e) => {
+      if (r.shared) { li.querySelector('.del').remove(); li.querySelector('.badge').textContent = '⌚ publicada'; }
+      else li.querySelector('.del').addEventListener('click', async (e) => {
         e.stopPropagation();
         if (!confirm(`¿Borrar "${r.name}" de este navegador?`)) return;
         mine = mine.filter((x) => x.id !== r.id);
@@ -53,7 +62,7 @@ export async function initMyRoutes({ onSelect }) {
     if (!(await put(route))) status(`No se pudo guardar en este navegador (${lastError ?? 'sin detalle'}): la ruta solo durará esta sesión. ¿Estás en una ventana privada?`);
     return route;
   }
-  const save = (route) => put(route); // p. ej. al guardar los ríos recién descargados
+  const save = (route) => (route.shared ? true : put(route)); // las publicadas no se guardan en el navegador // p. ej. al guardar los ríos recién descargados
 
   async function buildFrom(row) {
     const route = buildRoute(parseGpx(await row.getText()), row.name);

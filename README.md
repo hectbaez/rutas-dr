@@ -90,8 +90,11 @@ esperar a que termine.
 
 Privacidad: los archivos se procesan en tu navegador y **no se suben a ningún servidor**. Las rutas se guardan solo en el navegador
 (IndexedDB, sin el límite de ~5 MB de `localStorage`; 30 caminatas ocupan menos de 1 MB) y se borran con el botón 🗑. Hay que
-importarlas en cada navegador o dispositivo. El `.gitignore` excluye `*.gpx`, `export.zip` y `apple_health_export/`: **no subas tu
-ubicación al repositorio, que es público**.
+importarlas en cada navegador o dispositivo. El `.gitignore` excluye `*.gpx`, `export.zip` y `apple_health_export/` para no subir por accidente datos de ubicación a un repositorio público.
+
+Rutas publicadas: las caminatas que el autor decidió hacer públicas están en `data/mine.json` (con sus ríos ya descargados) y las ve
+cualquiera, en cualquier dispositivo, marcadas como «⌚ publicada». Lo que cargues tú sigue guardado solo en tu navegador. Para
+publicar más rutas basta añadirlas a ese archivo (mismo formato que genera `buildRoute` en `src/gpx.js`).
 
 Limitaciones: el nombre de archivo de Apple lleva la hora de *fin* del entrenamiento, así que la app titula cada ruta con la hora del
 primer punto; el icono y el filtro de actividad son una estimación por velocidad; los archivos GPX sin hora no permiten calcular
