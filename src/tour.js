@@ -330,6 +330,7 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     // atmósfera: la niebla cercana desvanece las montañas lejanas
     st.fog = scene.fog;
     scene.fog = new THREE.Fog(st.fog.color.clone(), 12, cur.built.N * 0.8);
+    cur.built.setEdgeFog?.(true);
     st.active = true; st.playing = !opts.paused; st.u = opts.u ?? 0; st.haveDir = false; st.lastStop = -1;
     st.yawOff = st.pitchOff = 0;
     controls.enabled = false;
@@ -355,6 +356,7 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     camera.position.copy(s.pos); controls.target.copy(s.tgt);
     camera.near = s.near; camera.fov = s.fov; camera.updateProjectionMatrix();
     if (st.fog) scene.fog = st.fog;
+    st.cur.built.setEdgeFog?.(false);
     controls.enabled = true; controls.update();
     for (const it of st.cur.markers?.items ?? []) it.label.style.opacity = '';
     for (const l of st.lms) l.el.remove();

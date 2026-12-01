@@ -264,13 +264,22 @@ export function buildSmoothMesh(terrain, route, exaggeration = 3, { trees = true
   // Usa exactamente los mismos triángulos que el suelo, así que nunca queda enterrado ni se corta.
   const trailTex = makeTrailTexture(trackCells, N, trailRes);
   const hl = { value: 0 };
+  const edgeFog = { value: 0 };
   const detailTex = makeDetailTexture();
   const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, map: trailTex });
   terrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uHL = hl;
+    shader.uniforms.uEdge = edgeFog;
     shader.uniforms.uDetail = { value: detailTex };
     shader.uniforms.uTiles = { value: N * 5.0 };
-    shader.fragmentShader = 'uniform float uHL;\nuniform sampler2D uDetail;\nuniform float uTiles;\n' + shader.fragmentShader
+    shader.fragmentShader = 'uniform float uHL;\nuniform float uEdge;\nuniform sampler2D uDetail;\nuniform float uTiles;\n' + shader.fragmentShader
+      // en primera persona el borde del mapa se diluye en la niebla del horizonte (sin "vacío" al final del terreno)
+      .replace('#include <fog_fragment>', `#include <fog_fragment>
+        #ifdef USE_FOG
+          vec2 eUv = min( vMapUv, 1.0 - vMapUv );
+          float eD = min( eUv.x, eUv.y );
+          gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, uEdge * ( 1.0 - smoothstep( 0.0, 0.16, eD ) ) );
+        #endif`)
       .replace('#include <map_fragment>', `
         vec4 tr = texture2D( map, vMapUv ); // premultiplicado
         vec3 under = diffuseColor.rgb * ( 1.0 - tr.a );
@@ -487,8 +496,10 @@ export function buildSmoothMesh(terrain, route, exaggeration = 3, { trees = true
 
   // resaltar / volver al aspecto natural del sendero
   const setPathHighlight = (on) => { hl.value = on ? 1 : 0; };
+  /** primera persona: el borde del terreno se funde con la niebla y se oculta la falda */
+  const setEdgeFog = (on) => { edgeFog.value = on ? 1 : 0; skirt.visible = !on; };
   const tick = (dt) => { flowTex.offset.x -= dt * 0.6; };
-  return { mesh: group, N, minLevel: baseY, maxLevel: maxY, minElev: minE, maxElev: maxE, trees: treeCount, rivers: waterCount, hAt, isWater, waterInfo, setPathHighlight, tick, poleH: 3 };
+  return { mesh: group, N, minLevel: baseY, maxLevel: maxY, minElev: minE, maxElev: maxE, trees: treeCount, rivers: waterCount, hAt, isWater, waterInfo, setPathHighlight, setEdgeFog, tick, poleH: 3 };
 }
 
 /** Textura transparente (premultiplicada) con el sendero: borde oscuro, camino de tierra y huella central. */

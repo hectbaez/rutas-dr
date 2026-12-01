@@ -436,14 +436,22 @@ async function selectRoute(route, li) {
   try {
     if (MQ.matches) { setDrawer(false); setSheet(false); }
     const cells = Q().cells, terrains = (route._terrains ??= {});
-    const wantRivers = route.userRoute && route.water == null; // rutas propias: ríos de OSM, mejor esfuerzo, la primera vez
+    // rutas propias: ríos de OSM; se piden hasta que una respuesta llegue bien (waterOk), también en las ya guardadas
+    const wantRivers = route.userRoute && !route.waterOk;
+    const riversP = wantRivers ? fetchRivers(route.bbox) : null;
+    const onRivers = (rivers) => { if (rivers) { route.water = rivers; route.waterOk = true; myRoutes?.save(route); } else route.water ??= []; return !!rivers; };
     const [terrain, rivers] = await Promise.all([
       terrains[cells] ?? loadTerrain(route.mapBbox ?? route.bbox, cells).then((t) => (terrains[cells] = t)),
-      wantRivers ? fetchRivers(route.bbox) : null,
+      riversP && Promise.race([riversP, new Promise((r) => setTimeout(r, 20000, 'tarde'))]), // no se espera más de 20 s por los ríos
     ]);
-    if (wantRivers) { route.water = rivers; myRoutes?.save(route); }
+    const late = rivers === 'tarde';
+    if (wantRivers && !late) onRivers(rivers);
+    else if (late) route.water ??= [];
     if (token !== loadToken) return; // se eligió otra ruta mientras cargaba
     showRoute(route, terrain);
+    if (late) riversP.then((r) => { // llegaron después: se guardan y se redibuja la ruta si sigue abierta y no estás en el recorrido
+      if (onRivers(r) && current?.route === route && token === loadToken && !document.body.classList.contains('touring')) showRoute(route, terrain, { keepCamera: true });
+    });
   } catch (err) {
     console.error(err);
     $('loading').textContent = 'Error cargando terreno: ' + err.message;

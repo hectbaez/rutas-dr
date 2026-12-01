@@ -174,14 +174,18 @@ export function buildRoute({ name, pts }, fileName = '') {
 export async function fetchRivers(bbox) {
   const pad = 0.04, [w, s, e, n] = bbox;
   const q = `[out:json][timeout:25];(way["waterway"~"^(river|stream)$"](${s - pad},${w - pad},${n + pad},${e + pad}););out geom tags;`;
-  for (const url of ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
-    try {
-      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(14000) });
-      if (!res.ok) continue;
-      const d = await res.json();
-      return d.elements.filter((x) => x.geometry?.length > 1).map((x) => ({ type: x.tags?.waterway, name: x.tags?.name ?? null, line: x.geometry.map((p) => [+p.lon.toFixed(5), +p.lat.toFixed(5)]) }));
-    } catch { /* se intenta el siguiente espejo */ }
+  // 2 vueltas por los espejos; devuelve null si ninguno responde (así se vuelve a intentar al abrir la ruta)
+  for (let round = 0; round < 2; round++) {
+    for (const url of ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter']) {
+      try {
+        const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(q), signal: AbortSignal.timeout(25000) });
+        if (!res.ok) continue;
+        const d = await res.json();
+        return d.elements.filter((x) => x.geometry?.length > 1).map((x) => ({ type: x.tags?.waterway, name: x.tags?.name ?? null, line: x.geometry.map((p) => [+p.lon.toFixed(5), +p.lat.toFixed(5)]) }));
+      } catch { /* se intenta el siguiente espejo */ }
+    }
+    await new Promise((r) => setTimeout(r, 1500));
   }
-  return [];
+  return null;
 }
 
