@@ -30,6 +30,10 @@ Hoy incluye cuatro rutas en la Cordillera Central, todas alrededor del Pico Duar
   cara al camino y puedes caminar con `WASD`; ▶ te devuelve al sendero.
 - **Senderista guía animado**: durante el recorrido camina por delante de ti por el sendero (y descansa cuando te detienes).
   El botón 🚶 de la barra del recorrido lo muestra u oculta.
+- **Poca información en pantalla durante el recorrido**: la cámara encuadra al senderista en el tercio inferior (sin taparlo con los
+  avisos); las referencias de cumbres y valles se pueden apagar con 🏔️ (apagadas por defecto en el móvil; con ellas encendidas salen
+  como máximo 3, o 2 en el móvil, y nunca encima del senderista); en el móvil la barra es de una sola fila (⋯ muestra velocidad y
+  progreso), el aviso de cada punto es pequeño y va abajo, y se quitan las etiquetas flotantes de las paradas.
 - **Valles como claros reales** (Valle del Tetero, Valle de Bao, Valle de Lilís): en el terreno se ve un claro de pradera sin árboles, con
   etiqueta y marca en el minimapa. El tamaño del claro es aproximado: OSM no define los límites de un valle.
 - **Tus propias rutas**: carga tus recorridos del Apple Watch (u otros GPX) y recórrelos en 3D, ver abajo.

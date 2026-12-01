@@ -12,6 +12,8 @@ const LOOK = 3.5;       // distancia de la mirada por delante (celdas)
 const LABEL_RANGE = 26; // las etiquetas de puntos solo se ven si están cerca
 const FOV = 68;
 
+const MOBILE = matchMedia('(max-width: 820px), (max-height: 520px) and (pointer: coarse)'); // mismo criterio que el CSS móvil
+
 const lerpAngle = (a, b, t) => {
   let d = ((b - a + Math.PI) % (2 * Math.PI)) - Math.PI;
   if (d < -Math.PI) d += 2 * Math.PI;
@@ -24,6 +26,7 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     curve: null, total: 1, prof: null, cur: null, off: new THREE.Vector3(),
     yaw: 0, pitch: 0, yawOff: 0, pitchOff: 0, dragging: false, haveDir: false, phase: 0, fog: null, lms: [], lock: null,
     free: null, keys: new Set(),
+    refsOn: (() => { const v = localStorage.getItem('rutasdr.refs'); return v == null ? !MOBILE.matches : v === '1'; })(), // cumbres/valles en pantalla: apagado por defecto en móvil
     hiker: null, hikerOn: localStorage.getItem('rutasdr.hiker') !== '0', hikerPhase: 0, hikerMove: 0, hikerYaw: null,
     lastStop: -1, bannerT: 0, frame: 0, saved: null,
   };
@@ -57,7 +60,7 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     const b = $('tour-banner');
     b.innerHTML = html;
     b.classList.add('show');
-    st.bannerT = 4.5;
+    st.bannerT = MOBILE.matches ? 3.2 : 4.5;
   }
 
   // ---- cumbres de referencia: etiqueta en pantalla que se ve aunque el relieve o los árboles las tapen ----
@@ -75,6 +78,7 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
 
   const _v = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3();
   function updateLandmarkLabels() {
+    if (!st.refsOn) { for (const L of st.lms) L.el.style.display = 'none'; return; }
     const W = canvas.clientWidth, H = canvas.clientHeight, MARGIN = 38;
     const cr = canvas.getBoundingClientRect();
     const top = Math.max(MARGIN, Math.max($('tour-bar').getBoundingClientRect().bottom, $('tour-banner').classList.contains('show') ? $('tour-banner').getBoundingClientRect().bottom : 0) - cr.top + 16);
@@ -83,8 +87,15 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     camera.updateMatrixWorld();
     const inv = camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
     const camLocal = _d.copy(camera.position).sub(st.off);
+    // posición en pantalla del senderista (para no poner etiquetas encima de él)
+    let hk = null;
+    if (st.hikerOn && !st.free && st.hiker?.group.visible) {
+      _v.copy(st.hiker.group.position); _v.y += 0.28; _c.copy(_v).applyMatrix4(inv);
+      if (_c.z < -0.1) hk = { x: ((_c.x / -_c.z) * f / aspect * 0.5 + 0.5) * W, y: (1 - ((_c.y / -_c.z) * f * 0.5 + 0.5)) * H };
+    }
     for (const L of st.lms) {
       const p = L.lm.position; // local
+      L.el.style.display = ''; // visible para poder medirla; abajo se decide si se muestra
       _v.copy(p).add(st.off); _v.y += 1.0;
       _c.copy(_v).applyMatrix4(inv); // espacio de la cámara: x derecha, y arriba, -z adelante
       const front = _c.z < -0.1;
@@ -113,15 +124,24 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
         if (hAt(camLocal.x + (p.x - camLocal.x) * u, camLocal.z + (p.z - camLocal.z) * u) > camLocal.y + (ty - camLocal.y) * u + 0.05) { occ = true; break; }
       }
       const km = Math.hypot(p.x - camLocal.x, p.z - camLocal.z) * cellM / 1000;
-      L.t.textContent = `${L.lm.kind === 'valley' ? '🏞️' : '⛰️'} ${L.lm.name ?? 'Cumbre'}${L.lm.ele ? ` · ${L.lm.ele} m` : ''} · ${f1(km)} km${occ ? ' · tras el relieve' : ''}`;
+      L.t.textContent = `${L.lm.kind === 'valley' ? '🏞️' : '⛰️'} ${L.lm.name ?? 'Cumbre'}${L.lm.ele ? ` · ${L.lm.ele} m` : ''} · ${f1(km)} km${occ ? (MOBILE.matches ? ' · tapada' : ' · tras el relieve') : ''}`;
       if (hidden) ang = -Math.PI / 2;
       L.arr.style.display = onScreen && !hidden ? 'none' : '';
       L.arr.style.transform = `rotate(${ang + Math.PI / 2}rad)`;
       L.el.classList.toggle('occ', occ);
-      L.sx = sx; L.sy = sy; L.w = L.el.offsetWidth;
+      L.sx = sx; L.sy = sy; L.w = L.el.offsetWidth; L.km = km; L.onScreen = onScreen && !hidden;
     }
+    // qué etiquetas se muestran: máximo 3 (2 en móvil), las más cercanas, y en móvil solo las que están a la vista;
+    // en todos los casos se descartan las que taparían al senderista
+    for (const L of st.lms) {
+      L.show = true;
+      if (MOBILE.matches && !L.onScreen) L.show = false;
+      if (hk && Math.abs(L.sx - hk.x) < 50 + L.w / 2 && Math.abs(L.sy - hk.y) < 88) L.show = false;
+    }
+    st.lms.filter((l) => l.show).sort((a, b) => a.km - b.km).slice(MOBILE.matches ? 2 : 3).forEach((l) => { l.show = false; }); // máximo 3 (2 en móvil), las más cercanas
+    for (const L of st.lms) if (!L.show) L.el.style.display = 'none';
     // separar etiquetas que se pisan (de arriba abajo) y mantenerlas dentro de la pantalla
-    const sorted = [...st.lms].sort((a, b) => a.sy - b.sy);
+    const sorted = st.lms.filter((l) => l.show).sort((a, b) => a.sy - b.sy);
     let lastY = -Infinity;
     for (const L of sorted) {
       L.sy = Math.max(L.sy, lastY + 27); lastY = L.sy;
@@ -138,6 +158,9 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     scene.add(st.hiker.group);
     $('tour-hiker').classList.toggle('off', !st.hikerOn);
     $('tour-hiker').setAttribute('aria-pressed', String(st.hikerOn));
+    $('tour-refs').classList.toggle('off', !st.refsOn);
+    $('tour-refs').setAttribute('aria-pressed', String(st.refsOn));
+    $('tour-bar').classList.remove('expanded');
   }
   function removeHiker() { if (st.hiker) scene.remove(st.hiker.group); }
   function updateHiker(dt) {
@@ -158,6 +181,13 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     st.hikerPhase += dt * Math.min(1.5, 0.9 * (0.65 + st.speed * 2)) * Math.PI * 2 * st.hikerMove;
     st.hiker.pose(st.hikerPhase, st.hikerMove, performance.now() / 1000);
   }
+  $('tour-refs').addEventListener('click', () => {
+    st.refsOn = !st.refsOn;
+    localStorage.setItem('rutasdr.refs', st.refsOn ? '1' : '0');
+    $('tour-refs').classList.toggle('off', !st.refsOn);
+    $('tour-refs').setAttribute('aria-pressed', String(st.refsOn));
+  });
+  $('tour-more').addEventListener('click', () => $('tour-bar').classList.toggle('expanded'));
   $('tour-hiker').addEventListener('click', () => {
     st.hikerOn = !st.hikerOn;
     localStorage.setItem('rutasdr.hiker', st.hikerOn ? '1' : '0');
@@ -252,6 +282,7 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     $('hud').hidden = true;
     createLandmarkLabels();
     setupHiker();
+    for (const m of cur.markers?.group.children ?? []) m.scale.setScalar(0.5); // paradas más pequeñas al pasar junto a ellas
     document.body.classList.add('touring');
     $('tour').hidden = false;
     $('tour-seek').value = Math.round(st.u * 1000);
@@ -272,6 +303,7 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     for (const it of st.cur.markers?.items ?? []) it.label.style.opacity = '';
     for (const l of st.lms) l.el.remove();
     st.lms = [];
+    for (const m of st.cur.markers?.group.children ?? []) m.scale.setScalar(1);
     removeHiker();
     st.free = null; st.keys.clear();
     $('tour').hidden = true;
@@ -302,9 +334,17 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
       pos = st.curve.getPointAt(u);
       dir = st.curve.getPointAt(Math.min(1, u + LOOK / L)).sub(pos);
     }
+    let hikerFrame = null;
+    if (!free && st.hiker && st.hikerOn && st.u + AHEAD / L < 1 - 1e-6) {
+      const hp = st.curve.getPointAt(Math.min(1, st.u + AHEAD / L));
+      const dy = hp.y - EYE + 0.28 - pos.y, dh = Math.hypot(hp.x - pos.x, hp.z - pos.z);
+      hikerFrame = Math.max(-0.5, Math.min(0.8, Math.atan2(dy, dh) + 0.2)); // ~11° por encima de él: queda abajo, lejos de la barra y los avisos
+    }
     if (dir.lengthSq() > 1e-6) {
       const yawT = Math.atan2(dir.x, dir.z);
-      const pitchT = Math.max(-0.5, Math.min(0.5, Math.asin(dir.y / dir.length()))) * 0.45 + 0.1; // sigue la pendiente solo en parte, con un poco de inclinación hacia arriba (se ve el cielo)
+      let pitchT = Math.max(-0.5, Math.min(0.5, Math.asin(dir.y / dir.length()))) * 0.45 + 0.1;
+      if (hikerFrame != null) pitchT = hikerFrame;
+      // // sigue la pendiente solo en parte, con un poco de inclinación hacia arriba (se ve el cielo)
       if (!st.haveDir) { st.yaw = yawT; st.pitch = pitchT; st.haveDir = true; }
       else {
         const k = 1 - Math.exp(-dt * 3.2);
