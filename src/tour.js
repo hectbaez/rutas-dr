@@ -368,6 +368,7 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     for (const m of st.cur.markers?.group.children ?? []) m.scale.setScalar(1);
     removeHiker();
     st.free = null; st.keys.clear();
+    ring.visible = false;
     $('tour').hidden = true;
     document.body.classList.remove('touring');
     $('hud').hidden = false;
@@ -517,13 +518,68 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     st.pitchOff -= dy * 0.004;
   });
   const endDrag = () => { st.dragging = false; };
+
+  /** punto del terreno (en celdas) que queda bajo el cursor: se avanza por el rayo hasta cruzar la superficie */
+  const _o = new THREE.Vector3(), _dv = new THREE.Vector3();
+  function terrainAt(cx, cy) {
+    const built = st.cur?.built;
+    if (!built) return null;
+    const r = canvas.getBoundingClientRect(), N = built.N;
+    _o.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1, 0.5).unproject(camera);
+    _dv.copy(_o).sub(camera.position).normalize();
+    const ox = camera.position.x - st.off.x, oz = camera.position.z - st.off.z, oy = camera.position.y - st.off.y;
+    const inside = (x, z) => x > 1 && z > 1 && x < N - 2 && z < N - 2;
+    let prev = 0, step = 0.15;
+    for (let t = 0.15; t < N * 1.2; t += step) {
+      const x = ox + _dv.x * t, z = oz + _dv.z * t;
+      if (!inside(x, z)) { if (t > 1) return null; continue; }
+      if (oy + _dv.y * t <= built.hAt(x, z)) {
+        let a = prev, b = t; // afina el cruce
+        for (let k = 0; k < 8; k++) { const m = (a + b) / 2; (oy + _dv.y * m <= built.hAt(ox + _dv.x * m, oz + _dv.z * m)) ? (b = m) : (a = m); }
+        return { fx: ox + _dv.x * b, fz: oz + _dv.z * b };
+      }
+      prev = t; step = Math.min(0.6, step * 1.04); // pasos más largos a distancia
+    }
+    return null;
+  }
+
+  /** como en Street View: te pone de pie en el punto elegido, conservando hacia dónde mirabas */
+  function walkTo(fx, fz) {
+    const built = st.cur.built, N = built.N;
+    const w = built.waterInfo?.(fx, fz);
+    if (w && w.d < w.h + 0.45) { fx += w.ux * (w.h + 0.6 - w.d); fz += w.uz * (w.h + 0.6 - w.d); } // nunca dentro del agua
+    fx = Math.min(N - 2, Math.max(2, fx)); fz = Math.min(N - 2, Math.max(2, fz));
+    let bi = 0, bd = Infinity;
+    st.prof.pts.forEach((p, i) => { const d = (p.fx - fx) ** 2 + (p.fy - fz) ** 2; if (d < bd) { bd = d; bi = i; } });
+    st.playing = false; setPlayIcon();
+    st.u = st.prof.pts[bi].km / st.total;
+    st.free = { fx, fz, y: null, yaw: st.yaw + st.yawOff };
+    st.yawOff = 0; st.pitchOff = Math.max(-0.1, Math.min(0.2, st.pitchOff)); st.zoom = 1;
+    st.lock = null; st.keys.clear(); st.lastStop = -1;
+    showBanner('<span class="ic">📍</span> <b>Estás aquí</b><br><span>Arrastra para mirar · clic en otro punto para ir · WASD para caminar · ▶ vuelve al camino</span>');
+    update(0);
+  }
+
+  // aro que marca a dónde irías al hacer clic (solo con ratón)
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.24, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthTest: false }));
+  ring.renderOrder = 10; ring.visible = false; scene.add(ring);
+  canvas.addEventListener('pointermove', (e) => {
+    if (!st.active || st.dragging || e.pointerType === 'touch') { ring.visible = false; return; }
+    const hit = pick?.(e.clientX, e.clientY) ? null : terrainAt(e.clientX, e.clientY);
+    ring.visible = !!hit;
+    if (hit) ring.position.set(hit.fx + st.off.x, st.cur.built.hAt(hit.fx, hit.fz) + st.off.y + 0.04, hit.fz + st.off.z);
+  });
+  canvas.addEventListener('pointerleave', () => { ring.visible = false; });
+
   canvas.addEventListener('pointerup', (e) => {
-    // toque corto (sin arrastrar) sobre un punto elevado: mirar hacia él y ver qué es
+    // toque corto (sin arrastrar): sobre un punto elevado, mirar hacia él; sobre el suelo, ir hasta allí
     const tap = st.active && st.dragging && Math.hypot(e.clientX - st.px, e.clientY - st.py) < 6 && performance.now() - st.pt < 500;
     endDrag();
     if (!tap) return;
     const hit = pick?.(e.clientX, e.clientY);
-    if (hit) { st.lock = { pos: hit.local.clone(), t: 9 }; showInfo(hit.info); }
+    if (hit) { st.lock = { pos: hit.local.clone(), t: 9 }; showInfo(hit.info); return; }
+    const g = terrainAt(e.clientX, e.clientY);
+    if (g) { ring.visible = false; walkTo(g.fx, g.fz); }
   });
   canvas.addEventListener('pointercancel', endDrag);
 
