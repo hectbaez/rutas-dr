@@ -24,7 +24,7 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
   const st = {
     active: false, playing: false, u: 0, speed: 0.12, // speed en km/s simulados
     curve: null, total: 1, prof: null, cur: null, off: new THREE.Vector3(),
-    yaw: 0, pitch: 0, yawOff: 0, pitchOff: 0, dragging: false, haveDir: false, phase: 0, fog: null, lms: [], lock: null,
+    yaw: 0, pitch: 0, yawOff: 0, pitchOff: 0, zoom: 1, dragging: false, haveDir: false, phase: 0, fog: null, lms: [], lock: null,
     free: null, keys: new Set(),
     refsOn: (() => { const v = localStorage.getItem('rutasdr.refs'); return v == null ? !MOBILE.matches : v === '1'; })(), // cumbres/valles en pantalla: apagado por defecto en móvil
     hiker: null, hikerOn: localStorage.getItem('rutasdr.hiker') !== '0', hikerPhase: 0, hikerMove: 0, hikerYaw: null,
@@ -336,7 +336,7 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     scene.fog = new THREE.Fog(st.fog.color.clone(), 12, cur.built.N * 0.8);
     cur.built.setEdgeFog?.(true);
     st.active = true; st.playing = !opts.paused; st.u = opts.u ?? 0; st.haveDir = false; st.lastStop = -1;
-    st.yawOff = st.pitchOff = 0;
+    st.yawOff = st.pitchOff = 0; st.zoom = 1;
     controls.enabled = false;
     camera.near = 0.05; camera.fov = FOV; camera.updateProjectionMatrix();
     cursor.visible = false;
@@ -425,7 +425,10 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
       st.pitchOff += ((wantPitch - st.pitch) - st.pitchOff) * (dt ? k : 1);
       if (st.lock.t <= 0) st.lock = null;
     } else if (!st.dragging && st.playing) { const d = Math.exp(-dt * 0.7); st.yawOff *= d; st.pitchOff *= d; } // la vista vuelve sola al frente
-    const yaw = st.yaw + st.yawOff, pitch = Math.max(-1.2, Math.min(1.2, st.pitch + st.pitchOff));
+    const yaw = st.yaw + st.yawOff, pitch = Math.max(-1.45, Math.min(1.45, st.pitch + st.pitchOff));
+    const fov = FOV / st.zoom; // acercar (solo detenido); al seguir vuelve solo a la vista normal
+    if (st.playing && st.zoom > 1) st.zoom = Math.max(1, st.zoom * Math.exp(-dt * 4));
+    if (Math.abs(camera.fov - fov) > 1e-3) { camera.fov = fov; camera.updateProjectionMatrix(); }
     if (st.playing) st.phase += dt * 1.9;
     camera.position.copy(pos);
     camera.position.y += Math.sin(st.phase * Math.PI * 2) * 0.012; // balanceo al caminar
@@ -476,6 +479,26 @@ export function createTour({ camera, controls, scene, canvas, cursor, getCurrent
     }
     if (st.u >= 1) st.u = 0;
     st.playing = !st.playing; setPlayIcon();
+    if (st.playing) { st.zoom = 1; $('tour-banner').classList.remove('show'); st.bannerT = 0; }
+    else showLookHint();
+  });
+  // detenerse a mirar alrededor: la vista se queda fija en este punto del camino hasta que sigas
+  function showLookHint() {
+    showBanner(`<span class="ic">🔭</span> <b>Detenido: mira alrededor</b><br><span>${MOBILE.matches ? 'Arrastra para girar en 360°' : 'Arrastra o usa las flechas para girar en 360° · rueda para acercar'} · ▶ para seguir</span>`);
+    st.bannerT = Infinity; // el aviso se queda mientras estés detenido
+  }
+  canvas.addEventListener('wheel', (e) => {
+    if (!st.active || st.playing) return;
+    e.preventDefault();
+    st.zoom = Math.max(1, Math.min(3.2, st.zoom * Math.exp(-e.deltaY * 0.0015)));
+  }, { passive: false });
+  addEventListener('keydown', (e) => { // detenido sobre el camino: las flechas giran la vista
+    if (!st.active || st.playing || st.free || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, select, textarea')) return;
+    const k = e.key;
+    if (k === 'ArrowLeft') st.yawOff += 0.12; else if (k === 'ArrowRight') st.yawOff -= 0.12;
+    else if (k === 'ArrowUp') st.pitchOff += 0.08; else if (k === 'ArrowDown') st.pitchOff -= 0.08;
+    else return;
+    e.preventDefault(); update(0);
   });
   $('tour-speed').addEventListener('change', (e) => { st.speed = +e.target.value; });
   $('tour-seek').addEventListener('input', (e) => { st.free = null; st.u = +e.target.value / 1000; st.lastStop = -1; if (!st.playing) update(0); });

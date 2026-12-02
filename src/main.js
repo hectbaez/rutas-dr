@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { loadTerrain } from './terrain.js';
-import { buildVoxelMesh } from './voxels.js';
 import { buildSmoothMesh } from './smooth.js';
 import { buildMarkers, buildLandmarks, buildValleys, POI_TYPES } from './markers.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
@@ -19,7 +18,7 @@ const DIFF = {
 
 // ---------- escena ----------
 const view = $('view');
-const renderer = new THREE.WebGLRenderer({ antialias: false });
+const renderer = new THREE.WebGLRenderer({ antialias: !matchMedia('(pointer: coarse)').matches }); // bordes suaves en PC; en móvil se ahorra batería
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -29,14 +28,25 @@ view.appendChild(renderer.domElement);
 const labelRenderer = new CSS2DRenderer({ element: $('labels') });
 const scene = new THREE.Scene();
 const HORIZON = '#d4e6f4';
-{ // cielo en degradado
-  const c = document.createElement('canvas'); c.width = 2; c.height = 256;
-  const g = c.getContext('2d'), grad = g.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, '#4f8fd6'); grad.addColorStop(0.65, '#a9cdee'); grad.addColorStop(1, HORIZON);
-  g.fillStyle = grad; g.fillRect(0, 0, 2, 256);
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  scene.background = tex;
-}
+// cielo: cúpula con degradado, calima en el horizonte y el sol en su sitio (la misma dirección que la luz)
+const skyUniforms = { uSun: { value: new THREE.Vector3(-0.55, 0.7, 0.35).normalize() } };
+const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.ShaderMaterial({
+    uniforms: skyUniforms, side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
+    vertexShader: 'varying vec3 vDir; void main() { vDir = normalize( position ); gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
+    fragmentShader: `
+      varying vec3 vDir; uniform vec3 uSun;
+      void main() {
+        vec3 d = normalize( vDir ); float h = clamp( d.y, 0.0, 1.0 );
+        vec3 hor = vec3( 0.831, 0.902, 0.957 ), mid = vec3( 0.55, 0.75, 0.93 ), zen = vec3( 0.20, 0.44, 0.80 );
+        vec3 c = mix( hor, mid, smoothstep( 0.0, 0.22, h ) );
+        c = mix( c, zen, smoothstep( 0.18, 0.85, h ) );
+        float s = max( dot( d, normalize( uSun ) ), 0.0 );
+        c += vec3( 1.0, 0.86, 0.62 ) * ( pow( s, 8.0 ) * 0.16 + pow( s, 64.0 ) * 0.28 ) + vec3( 1.0, 0.96, 0.85 ) * smoothstep( 0.9993, 0.9997, s ) * 1.5;
+        gl_FragColor = vec4( c, 1.0 );
+      }`,
+}));
+sky.renderOrder = -1; sky.frustumCulled = false; sky.scale.setScalar(500); // se ajusta al tamaño del mapa en fitSun (debe quedar dentro del plano lejano)
+scene.add(sky);
 const camera = new THREE.PerspectiveCamera(55, 1, 0.5, 5000);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -53,6 +63,8 @@ scene.add(sun, sun.target);
 
 function fitSun(N) {
   sun.position.set(-N * 0.7, N * 0.9, N * 0.45);
+  skyUniforms.uSun.value.copy(sun.position).normalize();
+  sky.scale.setScalar(N * 6);
   const s = sun.shadow.camera, r = N * 0.78;
   s.left = -r; s.right = r; s.top = r; s.bottom = -r; s.near = 1; s.far = N * 3;
   s.updateProjectionMatrix();
@@ -378,8 +390,7 @@ function showRoute(route, terrain, { keepCamera = false } = {}) {
     disposeObject(current.built.mesh);
   }
   const exag = +$('exag').value;
-  const blocks = $('style').value === 'blocks';
-  const built = blocks ? buildVoxelMesh(terrain, route, exag) : buildSmoothMesh(terrain, route, exag, { detail: Q().detail, treeDensity: Q().trees, trailRes: Q().trail });
+  const built = buildSmoothMesh(terrain, route, exag, { detail: Q().detail, treeDensity: Q().trees, trailRes: Q().trail });
   const N = built.N;
   fitSun(N);
   // centrar la cuadrícula en el origen
@@ -475,9 +486,6 @@ $('quality').addEventListener('change', async (e) => {
   } catch (err) { console.error(err); } finally { $('loading').hidden = true; }
 });
 $('hl').addEventListener('change', (e) => current?.built.setPathHighlight?.(e.target.checked));
-$('style').addEventListener('change', () => {
-  if (current) showRoute(current.route, current.terrain, { keepCamera: true });
-});
 $('exag').addEventListener('input', (e) => {
   $('exag-v').textContent = e.target.value + '×';
   if (current) showRoute(current.route, current.terrain, { keepCamera: true });

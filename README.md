@@ -15,12 +15,11 @@ Hoy incluye cuatro rutas en la Cordillera Central, todas alrededor del Pico Duar
 
 ## Qué puede hacer
 
-- **Terreno 3D realista** a partir de elevaciones reales, con color por altura y pendiente, ríos, árboles, arbustos y rocas.
-  También hay un estilo de bloques ("Bloques").
+- **Terreno 3D realista** a partir de elevaciones reales, con color por altura y pendiente, hojarasca, ríos, árboles irregulares, arbustos, rocas y cielo con sol.
 - **Sendero continuo** dibujado sobre el relieve (opción "Resaltar sendero").
 - **Puntos de la ruta** (inicio, agua, descanso, acampada, cumbre…) con etiquetas y tiempos estimados entre ellos.
 - **Perfil de elevación** interactivo, con subida/bajada total y tiempo estimado (regla de Naismith).
-- **Recorrido guiado en primera persona** por la ruta completa: pausa, velocidad, barra de progreso, avisos al pasar
+- **Recorrido guiado en primera persona** por la ruta completa: pausa para detenerte y mirar alrededor en 360° (con zoom), velocidad, barra de progreso, avisos al pasar
   por cada punto, y mirar alrededor arrastrando.
 - **Puntos, cumbres y valles clicables**: toca o haz clic sobre una parada, una baliza de cumbre o un valle para ver
   qué es (nombre, tipo, altura, kilómetro de la ruta, nota y enlace a OpenStreetMap). Cada cumbre de referencia lleva su
@@ -64,7 +63,7 @@ a internet (también para las elevaciones, que se descargan al elegir una ruta).
 | Mover el mapa | botón derecho + arrastrar, `WASD` o flechas | dos dedos |
 | Ir a un punto (primera persona) | clic en el minimapa o "Ir aquí" | toca el minimapa o "Ir aquí" |
 | Ver qué es un punto | clic sobre él | toque corto sobre él |
-| Recorrido | pausa: `espacio` · salir: `Esc` | botones de la barra |
+| Recorrido | pausa (detenerte a mirar alrededor): `espacio` · girar detenido: flechas o arrastrar · acercar: rueda · salir: `Esc` | botones de la barra |
 
 ## Cargar tus propias rutas (Apple Watch y GPX)
 
@@ -149,7 +148,6 @@ index.html, style.css     interfaz (escritorio y móvil)
 src/main.js               escena, navegación, calidad, interfaz
 src/terrain.js            descarga de elevaciones de la zona elegida
 src/smooth.js             terreno realista, sendero, ríos, vegetación
-src/voxels.js             estilo de bloques
 src/markers.js            puntos de la ruta y balizas de cumbres
 src/profile.js            perfil de elevación y tiempos
 src/tour.js               recorrido guiado en primera persona, "ir a un punto"

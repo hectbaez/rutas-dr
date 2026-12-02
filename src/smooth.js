@@ -12,12 +12,13 @@ const col = (hex) => new THREE.Color(hex);
 
 // Rampa de color por elevación (m)
 const RAMP = [
-  [0, col('#d8c98f')], [10, col('#7ea546')], [600, col('#6f9a3d')], [1100, col('#55843a')],
-  [1700, col('#3d6c31')], [2300, col('#2e5a33')], [2850, col('#566a43')], [3100, col('#7d7a62')],
+  [0, col('#cdbf8a')], [10, col('#628a3a')], [600, col('#587c34')], [1100, col('#4a6c30')],
+  [1700, col('#395a2b')], [2300, col('#2d4a2c')], [2850, col('#525c3d')], [3100, col('#76735f')],
 ];
 const ROCK = col('#7b766c');
 const PATH = col('#b08d5c');
-const MEADOW = col('#a8bb5a');
+const MEADOW = col('#93a851');
+const LITTER = col('#4b3d28'); // hojarasca y tierra bajo el bosque
 const PATH_NATURAL = '#c4a674';
 const WATER = col('#3b78c4');
 const tmp = new THREE.Color();
@@ -93,29 +94,53 @@ function blur(src, N) {
   return b;
 }
 
+/** desplaza cada vértice de forma irregular pero determinista (los vértices coincidentes se mueven igual: sin grietas) */
+function jitter(g, amp, seed = 1) {
+  const p = g.attributes.position, q = (v) => Math.round(v * 400);
+  for (let k = 0; k < p.count; k++) {
+    const x = p.getX(k), y = p.getY(k), z = p.getZ(k), ix = q(x), iy = q(y), iz = q(z);
+    p.setXYZ(k, x + (hash(ix, iy, seed) - 0.5) * 2 * amp, y + (hash(iz, ix, seed + 7) - 0.5) * 2 * amp * 0.7, z + (hash(iy, iz, seed + 13) - 0.5) * 2 * amp);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 function treeGeometries() {
-  const paint = (g, c, shade = false) => { // shade: oscurece hacia abajo (sombra propia del follaje)
-    const n = g.attributes.position.count, arr = new Float32Array(n * 3);
+  // color por vértice: oscurece hacia abajo/adentro (sombra propia del follaje) y añade manchas de luz y sombra como en un dosel real
+  const paint = (g, c, { y0 = 0.2, y1 = 1.2, lo = 0.55, patch = 0.22, seed = 5 } = {}) => {
+    const n = g.attributes.position.count, arr = new Float32Array(n * 3), pos = g.attributes.position;
     for (let k = 0; k < n; k++) {
-      const f = shade ? 0.62 + 0.38 * Math.min(1, Math.max(0, (g.attributes.position.getY(k) - 0.2) / 1.0)) : 1;
+      const y = pos.getY(k), t = Math.min(1, Math.max(0, (y - y0) / (y1 - y0)));
+      const ix = Math.round(pos.getX(k) * 300), iz = Math.round(pos.getZ(k) * 300), iy = Math.round(y * 300);
+      const f = (lo + (1 - lo) * t) * (1 - patch + 2 * patch * hash(ix, iz, seed + iy));
       arr[k * 3] = c.r * f; arr[k * 3 + 1] = c.g * f; arr[k * 3 + 2] = c.b * f;
     }
     g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
     return g;
   };
-  const trunkC = col('#5a3d22'), leaf = col('#ffffff');
-  const trunk = (h) => paint(new THREE.CylinderGeometry(0.035, 0.055, h, 5).translate(0, h / 2, 0), trunkC);
-  const cone = (r, h, y) => paint(new THREE.ConeGeometry(r, h, 7).translate(0, y + h / 2, 0), leaf, true);
-  const pine = mergeGeometries([trunk(0.3), cone(0.36, 0.55, 0.2), cone(0.28, 0.5, 0.5), cone(0.19, 0.5, 0.82)].map(g => g.toNonIndexed()));
-  const blob = (r, x, y, z) => paint(new THREE.IcosahedronGeometry(r, 0).scale(1, 0.85, 1).translate(x, y, z), leaf, true);
-  const broad = mergeGeometries([trunk(0.5), blob(0.3, 0, 0.78, 0), blob(0.24, 0.2, 0.62, 0.08), blob(0.22, -0.16, 0.66, -0.12)].map(g => g.toNonIndexed()));
+  const trunkC = col('#4a3320'), leaf = col('#ffffff');
+  const trunk = (h, r0 = 0.03, r1 = 0.055) => paint(new THREE.CylinderGeometry(r0, r1, h, 6).translate(0, h / 2, 0), trunkC, { patch: 0.15, lo: 0.8, y1: 1 });
+  // conífera: varios pisos de ramas, con ramas irregulares, cada piso girado y más estrecho hacia la copa
+  const tier = (r, h, y, rot, seed) => paint(jitter(new THREE.ConeGeometry(r, h, 9, 2).rotateY(rot).translate(0, y + h / 2, 0), r * 0.13, seed), leaf, { y0: y, y1: y + h * 0.9, lo: 0.5, patch: 0.2, seed });
+  const pine = mergeGeometries([
+    trunk(0.34), tier(0.40, 0.42, 0.14, 0.0, 11), tier(0.34, 0.42, 0.34, 0.6, 12), tier(0.28, 0.42, 0.54, 1.1, 13),
+    tier(0.21, 0.40, 0.74, 0.3, 14), tier(0.14, 0.38, 0.93, 0.9, 15),
+  ].map((g) => g.toNonIndexed()));
+  // frondoso: tronco con ramas y copa formada por varios bultos irregulares
+  const blob = (r, x, y, z, seed) => paint(jitter(new THREE.IcosahedronGeometry(r, 1).scale(1, 0.82, 1).translate(x, y, z), r * 0.2, seed), leaf, { y0: 0.4, y1: 1.1, lo: 0.5, patch: 0.26, seed });
+  const branch = (x, z, tilt) => { const g = new THREE.CylinderGeometry(0.012, 0.022, 0.26, 4).translate(0, 0.13, 0); g.rotateZ(tilt).rotateY(Math.atan2(x, z)); return paint(g.translate(0, 0.38, 0), trunkC, { patch: 0.1, lo: 0.8, y1: 1 }); };
+  const broad = mergeGeometries([
+    trunk(0.56, 0.028, 0.06), branch(1, 0, 0.9), branch(-0.6, 0.8, 0.9),
+    blob(0.3, 0, 0.82, 0, 21), blob(0.25, 0.22, 0.64, 0.08, 22), blob(0.24, -0.2, 0.68, -0.12, 23), blob(0.2, 0.05, 0.62, -0.22, 24), blob(0.19, -0.05, 1.0, 0.1, 25),
+  ].map((g) => g.toNonIndexed()));
   return { pine, broad };
 }
 
 function understoryGeometries() {
   return {
-    bush: new THREE.IcosahedronGeometry(1, 1).scale(1, 0.62, 1).translate(0, 0.25, 0),
-    rock: new THREE.DodecahedronGeometry(1, 0).scale(1, 0.7, 0.85),
+    // arbusto: bultos pequeños e irregulares, más bajos que anchos
+    bush: jitter(new THREE.IcosahedronGeometry(1, 1).scale(1, 0.55, 1).translate(0, 0.2, 0), 0.22, 31),
+    rock: jitter(new THREE.DodecahedronGeometry(1, 0).scale(1, 0.7, 0.85), 0.16, 41),
   };
 }
 
@@ -239,10 +264,11 @@ export function buildSmoothMesh(terrain, route, exaggeration = 3, { trees = true
         const n1 = vnoise(x * 0.35, y * 0.35, 1), n2 = vnoise(x * 1.3, y * 1.3, 2), n3 = vnoise(x * 4.5, y * 4.5, 3);
         rampColor(el, tmp);
         if (el < 2000) tmp.lerp(DRY, Math.max(0, n1 - 0.55) * 0.9); // parches de pasto seco
+        if (el < 2600) tmp.lerp(LITTER, Math.max(0, n3 * 0.6 + n2 * 0.4 - 0.52) * 1.1 * (1 - valleyW[k])); // manchas de hojarasca y tierra
         tmp.lerp(ROCK, Math.min(1, smoothstep(0.5, 1.05, sl) * 0.9 + Math.max(0, n2 - 0.8) * 0.5)); // roca en laderas fuertes
         if (valleyW[k] > 0) tmp.lerp(MEADOW, valleyW[k] * 0.9); // pradera en el claro del valle
         tmp.lerp(PATH, pathW[k] * 0.55);
-        tmp.multiplyScalar(0.78 + 0.3 * (0.5 * n1 + 0.3 * n2 + 0.2 * n3));
+        tmp.multiplyScalar(0.7 + 0.4 * (0.45 * n1 + 0.3 * n2 + 0.25 * n3));
       }
       colors[k * 3] = tmp.r; colors[k * 3 + 1] = tmp.g; colors[k * 3 + 2] = tmp.b;
     }
@@ -466,7 +492,7 @@ export function buildSmoothMesh(terrain, route, exaggeration = 3, { trees = true
           const nb = Math.floor(near[k] * 2.6 * Math.min(1, treeDensity + 0.3) * (1 - Math.min(sl, 0.9)) + rnd(70));
           for (let t = 0; t < nb; t++) {
             const fx = i + rnd(71 + t), fy = j + rnd(81 + t), s = 0.1 + 0.2 * rnd(91 + t);
-            bushList.push([fx, hAt(fx, fy) - 0.02, fy, s * 1.3, s, rnd(101 + t) * 6.28, rnd(111 + t)]);
+            bushList.push([fx, hAt(fx, fy) - 0.02, fy, s * 0.95, s * 0.85, rnd(101 + t) * 6.28, rnd(111 + t)]);
           }
           if (rnd(121) < 0.18 + sl * 0.5) {
             const fx = i + rnd(122), fy = j + rnd(123), s = 0.06 + 0.16 * rnd(124);
