@@ -18,7 +18,7 @@ const DIFF = {
 
 // ---------- escena ----------
 const view = $('view');
-const renderer = new THREE.WebGLRenderer({ antialias: !matchMedia('(pointer: coarse)').matches }); // bordes suaves en PC; en móvil se ahorra batería
+const renderer = new THREE.WebGLRenderer({ antialias: !matchMedia('(pointer: coarse)').matches && devicePixelRatio < 1.5 }); // bordes suaves solo si la pantalla es de densidad normal (en pantallas densas no hace falta y cuesta mucho)
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;

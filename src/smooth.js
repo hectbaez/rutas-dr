@@ -119,15 +119,15 @@ function treeGeometries() {
     return g;
   };
   const trunkC = col('#4a3320'), leaf = col('#ffffff');
-  const trunk = (h, r0 = 0.03, r1 = 0.055) => paint(new THREE.CylinderGeometry(r0, r1, h, 6).translate(0, h / 2, 0), trunkC, { patch: 0.15, lo: 0.8, y1: 1 });
+  const trunk = (h, r0 = 0.03, r1 = 0.055) => paint(new THREE.CylinderGeometry(r0, r1, h, 5, 1, true).translate(0, h / 2, 0), trunkC, { patch: 0.15, lo: 0.8, y1: 1 });
   // conífera: varios pisos de ramas, con ramas irregulares, cada piso girado y más estrecho hacia la copa
-  const tier = (r, h, y, rot, seed) => paint(jitter(new THREE.ConeGeometry(r, h, 9, 2).rotateY(rot).translate(0, y + h / 2, 0), r * 0.13, seed), leaf, { y0: y, y1: y + h * 0.9, lo: 0.5, patch: 0.2, seed });
+  const tier = (r, h, y, rot, seed) => paint(jitter(new THREE.ConeGeometry(r, h, 7, 1, true).rotateY(rot).translate(0, y + h / 2, 0), r * 0.13, seed), leaf, { y0: y, y1: y + h * 0.9, lo: 0.5, patch: 0.2, seed });
   const pine = mergeGeometries([
     trunk(0.34), tier(0.40, 0.42, 0.14, 0.0, 11), tier(0.34, 0.42, 0.34, 0.6, 12), tier(0.28, 0.42, 0.54, 1.1, 13),
     tier(0.21, 0.40, 0.74, 0.3, 14), tier(0.14, 0.38, 0.93, 0.9, 15),
   ].map((g) => g.toNonIndexed()));
   // frondoso: tronco con ramas y copa formada por varios bultos irregulares
-  const blob = (r, x, y, z, seed) => paint(jitter(new THREE.IcosahedronGeometry(r, 1).scale(1, 0.82, 1).translate(x, y, z), r * 0.2, seed), leaf, { y0: 0.4, y1: 1.1, lo: 0.5, patch: 0.26, seed });
+  const blob = (r, x, y, z, seed) => paint(jitter(new THREE.IcosahedronGeometry(r, 0).scale(1, 0.82, 1).translate(x, y, z), r * 0.2, seed), leaf, { y0: 0.4, y1: 1.1, lo: 0.5, patch: 0.26, seed });
   const branch = (x, z, tilt) => { const g = new THREE.CylinderGeometry(0.012, 0.022, 0.26, 4).translate(0, 0.13, 0); g.rotateZ(tilt).rotateY(Math.atan2(x, z)); return paint(g.translate(0, 0.38, 0), trunkC, { patch: 0.1, lo: 0.8, y1: 1 }); };
   const broad = mergeGeometries([
     trunk(0.56, 0.028, 0.06), branch(1, 0, 0.9), branch(-0.6, 0.8, 0.9),
