@@ -328,6 +328,13 @@ const tour = createTour({
   onCursor: (i) => { if (current?.prof && profApi) profApi = drawProfile(profCanvas, current.prof, i); },
 });
 $('tour-start').addEventListener('click', () => { setDrawer(false); hideInfoCard(); tour.start(); });
+$('export-btn').addEventListener('click', async () => {
+  if (!current?.prof) return;
+  const b = $('export-btn'), t = b.textContent;
+  b.disabled = true; b.textContent = 'Generando imagen…';
+  try { const { exportProfileImage } = await import('./export.js'); await exportProfileImage(current.route, current.prof); }
+  finally { b.disabled = false; b.textContent = t; }
+});
 
 function setupProfile(prof, built) {
   if (cursor.parent) cursor.parent.remove(cursor);

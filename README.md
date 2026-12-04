@@ -63,6 +63,7 @@ a internet (también para las elevaciones, que se descargan al elegir una ruta).
 | Mover el mapa | botón derecho + arrastrar, `WASD` o flechas | dos dedos |
 | Ir a un punto (primera persona) | clic en el minimapa o "Ir aquí" | toca el minimapa o "Ir aquí" |
 | Ver qué es un punto | clic sobre él | toque corto sobre él |
+| Exportar | «Exportar perfil de la ruta (PNG)» en el panel de la ruta: infografía con perfil de altura, puntos, tabla de distancias y estadísticas | igual |
 | Recorrido | ir a cualquier punto del terreno (estilo Street View): clic sobre el suelo (un aro marca el destino) · pausa (detenerte a mirar alrededor): `espacio` · girar detenido: flechas o arrastrar · acercar: rueda · salir: `Esc` | botones de la barra |
 
 ## Cargar tus propias rutas (Apple Watch y GPX)
